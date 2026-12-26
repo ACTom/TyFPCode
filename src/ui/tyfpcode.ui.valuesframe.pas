@@ -11,6 +11,8 @@ uses
 
 type
   TTyValueTextEvent = procedure(const AText: string) of object;
+  TTyWholeTextEvent = procedure(const AExpression: string;
+    ACanChange: Boolean) of object;
   TTyValueChangeEvent = procedure(const AExpression,
     AText: string) of object;
   TTyWatchTextEvent = procedure(AIndex: Integer;
@@ -49,7 +51,7 @@ type
     FOnEscape: TNotifyEvent;
     FOnOtherType: TTyValueTypeEvent;
     FOnRefresh: TNotifyEvent;
-    FOnShowText: TTyValueTextEvent;
+    FOnShowText: TTyWholeTextEvent;
     FOnWatchText: TTyWatchTextEvent;
     FRevision: Integer;
     FShapes: Integer;
@@ -67,6 +69,7 @@ type
     procedure HandleCopyExpression(Sender: TObject);
     procedure HandleCopyValue(Sender: TObject);
     procedure HandleDblClick(Sender: TObject);
+    function MayChange(ANode: Integer): Boolean;
     procedure HandleEditing(Sender: TTyCustomTreeView; Node: PTyTreeNode;
       Column: Integer; var Allowed: Boolean);
     procedure HandleEditingEnd(Sender: TTyCustomTreeView;
@@ -125,7 +128,7 @@ type
     property OnOtherType: TTyValueTypeEvent read FOnOtherType
       write FOnOtherType;
     property OnRefresh: TNotifyEvent read FOnRefresh write FOnRefresh;
-    property OnShowText: TTyValueTextEvent read FOnShowText
+    property OnShowText: TTyWholeTextEvent read FOnShowText
       write FOnShowText;
     property OnWatchText: TTyWatchTextEvent read FOnWatchText
       write FOnWatchText;
@@ -555,6 +558,12 @@ begin
   Ask;
 end;
 
+function TTyValuesFrame.MayChange(ANode: Integer): Boolean;
+begin
+  Result := FModel.IsStopped and FModel.Node(ANode).IsFresh and
+    FModel.Node(ANode).Line.CanChange and Assigned(FOnChangeValue);
+end;
+
 procedure TTyValuesFrame.HandleEditing(Sender: TTyCustomTreeView;
   Node: PTyTreeNode; Column: Integer; var Allowed: Boolean);
 var
@@ -565,9 +574,13 @@ begin
   if not Allowed then
     Exit;
   Allowed := (Column = NameColumn) and IsWatch(Id) or
-    (Column = ValueColumn) and FModel.IsStopped and
-    FModel.Node(Id).IsFresh and FModel.Node(Id).Line.CanChange and
-    Assigned(FOnChangeValue);
+    (Column = ValueColumn) and MayChange(Id);
+  if Allowed and (Column = ValueColumn) and Assigned(FOnShowText) and
+    IsCut(FModel.Node(Id).Line.Value) then
+  begin
+    Allowed := False;
+    FOnShowText(FModel.Node(Id).Line.Expression, True);
+  end;
   FIsEmptying := Allowed;
   FEditedColumn := Column;
   FEditedExpression := FModel.Node(Id).Line.Expression;
@@ -616,7 +629,15 @@ begin
   end;
   if SelectedId < 0 then
     Exit;
-  if (Key = VK_DELETE) and IsWatch(SelectedId) and
+  if Key = VK_F2 then
+  begin
+    Key := 0;
+    if not MayChange(SelectedId) and IsWatch(SelectedId) then
+      ValuesTree.EditNode(ValuesTree.FocusedNode, NameColumn)
+    else
+      HandleChange(Self);
+  end
+  else if (Key = VK_DELETE) and IsWatch(SelectedId) and
     not FModel.Node(SelectedId).IsNew then
   begin
     Key := 0;
@@ -755,9 +776,14 @@ begin
 end;
 
 procedure TTyValuesFrame.HandleShowText(Sender: TObject);
+var
+  Line: TTyDebugVariable;
 begin
-  if SelectedId >= 0 then
-    FOnShowText(FModel.Node(SelectedId).Line.Expression);
+  if SelectedId < 0 then
+    Exit;
+  Line := FModel.Node(SelectedId).Line;
+  FOnShowText(Line.Expression, Line.CanChange and FModel.IsStopped and
+    Assigned(FOnChangeValue));
 end;
 
 procedure TTyValuesFrame.HandleCopyValue(Sender: TObject);

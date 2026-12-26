@@ -47,6 +47,7 @@ type
   private
     FExpressions: TStringArray;
     FFrame: Integer;
+    FThread: Int64;
     FGeneration: Integer;
     FHasExpressions: Boolean;
     FIsShown: Boolean;
@@ -93,7 +94,8 @@ type
     destructor Destroy; override;
     procedure ShowExpressions(const AExpressions: TStringArray;
       AOffersNew: Boolean);
-    procedure Stop(const ARoutine: string; AFrame: Integer);
+    procedure Stop(const ARoutine: string; AFrame: Integer;
+      AThread: Int64 = 0);
     procedure Refresh(AReadAgain: Boolean);
     procedure Go;
     procedure Clear(const ANote: string);
@@ -290,15 +292,17 @@ begin
   ShowRootExpressions;
 end;
 
-procedure TTyValueTree.Stop(const ARoutine: string; AFrame: Integer);
+procedure TTyValueTree.Stop(const ARoutine: string; AFrame: Integer;
+  AThread: Int64);
 var
   Index: Integer;
   IsElsewhere: Boolean;
 begin
-  IsElsewhere := AFrame <> FFrame;
+  IsElsewhere := (AFrame <> FFrame) or (AThread <> FThread);
   FNote := '';
   FIsStopped := True;
   FFrame := AFrame;
+  FThread := AThread;
   if not FHasExpressions and (ARoutine <> FRoutine) then
   begin
     FNodes := nil;

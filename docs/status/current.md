@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.431.0`
-Test count: 4489
+Version: declared in the project files, currently `0.9.433.0`
+Test count: 4764
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -184,6 +184,14 @@ gate failed in 19 tests by faults of the tests; they are corrected and pass, and
 again with the next features and not before. The customer passed the second window check that day and the seven
 branches merged in order.
 
+On 2026-12-25 the customer asked for the four things the new debugger lacked against Visual Studio, all together:
+threads, restarting, moving the next statement and changing strings. They are on `feature/0.9-debugger-control`
+(0.9.433.0), from `main` at `1890d60`. Design
+[`2026-12-25-tyfpcode-debugger-control-design.md`](../specs/2026-12-25-tyfpcode-debugger-control-design.md), approved that
+day, plan [`2026-12-25-tyfpcode-debugger-control.md`](../plans/2026-12-25-tyfpcode-debugger-control.md), record "Steering a
+stopped program" in [`stage-3.md`](../acceptance/stage-3.md). On 2026-12-26 the customer asked for the merge while its gate
+was still running; the result of the gate and the window check are recorded after the merge.
+
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
 | 1 — a base worth building on | a clean clone reaches green with one command | the implementer |
@@ -320,6 +328,10 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F223 | A property of a 32-bit program that a function returns as a floating point number cannot be read, because FpDebug does not give out the registers of the coprocessor. Open. | Building the debugger, 2026-12-25 |
 | F224 | FpDebug finds a class by its name alone. When two units have a class of one name, as an interposer class has, the fields of the other one may be shown. Open. | Review, 2026-12-25 |
 | F225 | In the older format of debug information the names of variables, fields and types are stored in capitals and shown so. The option Kind of debug information, set to Dwarf 3, keeps their spelling; new projects have it. Open. | Building the debugger, 2026-12-25 |
+| F226 | The debugger of 0.9.432.0 showed values outside ASCII garbled, because its answers were written by a thread whose output was still in the code page of Windows. **Fixed** (`203cc48`). | Building the debugger, 2026-12-25 |
+| F227 | Dwarf 3 as FPC 3.2.2 writes it does not tell how long a `string[N]` may be. Such a variable can be changed to a text no longer than the present one; a longer one is refused. Open. | Building the debugger, 2026-12-25 |
+| F228 | F2 in Locals and Watch did nothing after a click on a name: `TTyTreeView` takes the key and edits the column that was clicked last (R60). **Fixed**: the view handles F2 itself and edits the value (`TMainFormChangeTests`). | Building the debugger, 2026-12-25 |
+| F229 | Step Over passed `finally` blocks without stopping, went back to `begin` at the end of a routine with strings, and after an exception the program ran on instead of stopping in its handler. **Fixed**: the debugger reads from the program where it goes on (`TDebugStepTests`, 64 and 32 bit). FpDebug also took a `finally` block for part of another routine and missed its variables; the owner is found by its place now. | Building the debugger, 2026-12-26 |
 
 ## Rulings in force
 
@@ -823,6 +835,18 @@ The daily gaps to Delphi and Lazarus have their rulings in their design. Buildin
 - Ruling: a test with a time limit of 250 ms or less is judged by the fastest of up to five runs (`FastestMs`) — other
   programs can only make a run slower, and one that is slow by itself is slow each time — cost if wrong: a delay that
   shows in some runs only is not noticed.
+- Ruling: Step Over and Step Into stop in each `finally` block and handler of the program's own source that is reached,
+  Step Out passes the `finally` blocks of the routine it leaves — Visual Studio does the same — cost if wrong: one
+  condition.
+- Ruling: F2 edits the value, and in Watch the expression when the value cannot be changed — the design asks for the
+  value, and a watch has no other key — cost if wrong: one condition.
+- Ruling: the code editor has a menu of its own with the commands for what stands under the click, in place of the bare
+  one of ATSynEdit — the design puts the next statement there — cost if wrong: one list of commands.
+- Ruling: a changed string parameter leaves its old text in memory — the debug information does not tell a `const`
+  parameter from one passed by value, and releasing the text of a caller breaks the program — cost if wrong: a few bytes
+  that the program does not free.
+- Ruling: the next statement is not moved in a file that has been changed since the program was built — its lines are no
+  longer those of the program — cost if wrong: one restart where a move would have done.
 
 ## F109 — the integration suite assumed a flat Workbench
 

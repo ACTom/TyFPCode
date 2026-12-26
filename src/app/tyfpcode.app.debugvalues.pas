@@ -213,7 +213,8 @@ end;
 function RoutineAt(AClient: TTyDebugClient; AFrame: Integer): string;
 begin
   Result := AClient.Stop.FileName + ' ' + AClient.Stop.FunctionName;
-  if (AFrame = 0) or (AFrame > High(AClient.Frames)) then
+  if (AFrame = 0) and (AClient.Thread = AClient.Stop.ThreadId) or
+    (AFrame > High(AClient.Frames)) then
     Exit;
   Result := AClient.Frames[AFrame].FunctionName;
   if Pos('(', Result) > 0 then
@@ -240,7 +241,7 @@ begin
   FIsStopped := True;
   for Index := 0 to FTrees.Count - 1 do
     TTyValueTree(FTrees[Index]).Stop(RoutineAt(FPort.FClient, AFrame),
-      AFrame);
+      AFrame, FPort.FClient.Thread);
 end;
 
 procedure TTyDebugValues.Refresh(AReadAgain: Boolean);
@@ -306,6 +307,8 @@ begin
         Found[Index].Properties[Place].TypeName;
       Declared[Index].Properties[Place].Reader :=
         Found[Index].Properties[Place].Reader;
+      Declared[Index].Properties[Place].Writer :=
+        Found[Index].Properties[Place].Writer;
       Declared[Index].Properties[Place].IsIndexed :=
         Found[Index].Properties[Place].IsIndexed;
     end;

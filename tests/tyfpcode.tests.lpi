@@ -18,9 +18,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="432"/>
+      <RevisionNr Value="433"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.432.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.433.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -1125,6 +1125,42 @@
       </Unit>
       <Unit>
         <Filename Value="integration/test_leftovers.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="support/test_debugprograms.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_debugthreads.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_debugsteps.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_tryblocks.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_typedtext.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_debugtexts.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_callstack.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_threads.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_debugcontrol.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>

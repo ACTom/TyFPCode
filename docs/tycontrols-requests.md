@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R60。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R61。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -14,7 +14,7 @@ R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性
 `9556e311d` 时从本文件删除；去掉的变通办法和测量结果记在 [`docs/acceptance/tycontrols-4d.md`](acceptance/tycontrols-4d.md)。R36 还没有实现。
 R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
 R50 是 2026-12-24 做设置页时发现的，R51 和 R52 是同一天客户觉得标题栏和菜单的图标太大时发现的，也写在那一节。
-R53 是 2026-12-25 做跨文件替换时发现的，R54 是同一天做 Git 历史页时发现的，R55 和 R56 是做断点和监视时、R57 到 R59 是重做调试视图时发现的。
+R53 是 2026-12-25 做跨文件替换时发现的，R54 是同一天做 Git 历史页时发现的，R55 和 R56 是做断点和监视时、R57 到 R59 是重做调试视图时发现的，R60 是同一天在调试视图里修改字符串时发现的。
 2026-12-25 TyControls 接受了 R43 到 R59，开了 issue #704–#720，合并进它的 `main` 之后再升级固定版本；R36 决定不做，我们的变通办法留着。
 做法和这里的建议不同的有四条：R43 把最小尺寸放进 LCL 的 `SetInterfaceConstraints`，读下限改用 `EffectiveMinWidth` 和 `EffectiveMinHeight`；
 R48 只在设计器里放下菜单栏时才靠上并关联，默认值不变，我们的设计器要不要走同一条路等它做完再定；R51 只有标题栏给图标大小；
@@ -267,3 +267,17 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **影响**：`TTyPopover` 不能用在「鼠标一停就出现」的地方，而这正是弹出面板最常见的用途之一。
 - **建议**：加 `ActivateOnPopup: Boolean`（默认 `True`）；为 `False` 时用不激活的方式显示，按鼠标离开目标和面板来关闭。
 - **变通**：调试时的变量提示 `TTyValueTipFrame` 是编辑区上面的一个覆盖 frame，不是弹出窗口，所以不能伸出窗口边缘。
+
+### R60 `TTyTreeView` 不能编辑时也吃掉 F2
+
+状态：`requested`
+
+- **复现**：带三列、可编辑（`toEditable`）的 `TTyTreeView`，`OnEditing` 只允许编辑第二列；树的 `PopupMenu` 里有一项快捷键是 F2。
+  点一下某一行的第一列，再按 F2。
+- **期望**：编辑没有开始，按键就继续往下走，菜单项的快捷键起作用。源码里 F2 那一段的注释也是这么写的
+  （「the key is only consumed when an edit actually starts」）。
+- **实际**：`KeyDown` 里不管 `EditNode` 返回什么都把 `Key` 设成 0（固定版本 `9556e311d` 的 `tyControls.TreeView.pas` 第 9461 行），
+  什么也没有发生。用户点的是哪一列（`LastMouseColumn`）还决定了编辑哪一列，用键盘走到一行时编辑的是主列。
+- **影响**：只有某一列能编辑的树，F2 看上去时灵时不灵：点过那一列才有用。0.9.432.0 的变量视图就是这样，点变量名再按 F2 没有反应。
+- **建议**：只有 `EditNode` 返回 `True` 才把 `Key` 设成 0；再加一个属性（例如 `EditColumn: Integer`，默认 -1）说明 F2 编辑哪一列。
+- **变通**：`TTyValuesFrame.HandleKeyDown` 自己处理 F2。

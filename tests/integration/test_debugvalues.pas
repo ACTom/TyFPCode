@@ -5,9 +5,9 @@ unit test_debugvalues;
 interface
 
 uses
-  Classes, SysUtils, Process, fpcunit, testregistry,
+  Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.debug.protocol, tyfpcode.debug.payload, test_debugworker,
-  test_support;
+  test_debugprograms, test_support;
 
 type
   TDebugValueCase = class(TTestCase)
@@ -87,72 +87,17 @@ type
 implementation
 
 const
-  RealCompilerPath = 'C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe';
-  CompilerVariable = 'TYFPCODE_DEBUGGEE_FPC';
-  FormatVariable = 'TYFPCODE_DEBUGGEE_FORMAT';
-
-var
-  CompiledObjects: TStringList;
-
-function ObjectsSource: string;
-begin
-  Result := ExpandFileName(TestsDirectory + 'fixtures' + PathDelim +
-    'debug' + PathDelim + 'objects.lpr');
-end;
+  ProgramName = 'objects.lpr';
 
 function TDebugValueCase.DebugFormat: string;
 begin
-  Result := SysUtils.GetEnvironmentVariable(FormatVariable);
-  if Result = '' then
-    Result := '-gw3';
-end;
-
-function ObjectsPath(const AFormat: string): string;
-var
-  Compiler, ObjectsFolder, Output: string;
-begin
-  Result := CompiledObjects.Values[AFormat];
-  if Result <> '' then
-    Exit;
-  Compiler := SysUtils.GetEnvironmentVariable(CompilerVariable);
-  if Compiler = '' then
-    Compiler := RealCompilerPath;
-  ObjectsFolder := CreateTestDirectory('tyfpcode-objects-');
-  if not RunCommand(Compiler, ['-MObjFPC', '-Scghi', '-O-', AFormat,
-    '-gl',
-    '-FE' + ObjectsFolder, '-FU' + ObjectsFolder, ObjectsSource], Output,
-    [poNoConsole]) then
-    raise Exception.Create('the program did not compile: ' + Output);
-  Result := IncludeTrailingPathDelimiter(ObjectsFolder) + 'objects.exe';
-  CompiledObjects.Values[AFormat] := Result;
-end;
-
-procedure RemoveObjects;
-var
-  FailedPath: string;
-  Index: Integer;
-begin
-  for Index := 0 to CompiledObjects.Count - 1 do
-    RemoveTestTree(ExtractFileDir(CompiledObjects.ValueFromIndex[Index]),
-      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
-  FreeAndNil(CompiledObjects);
+  Result := DebuggeeFormat;
 end;
 
 function StopLine(const ASnippet: string =
   'AShape.Count := Turn;'): Integer;
-var
-  Text: TStringList;
 begin
-  Text := TStringList.Create;
-  try
-    Text.LoadFromFile(ObjectsSource);
-    for Result := 1 to Text.Count do
-      if Pos(ASnippet, Text[Result - 1]) > 0 then
-        Exit;
-  finally
-    Text.Free;
-  end;
-  raise Exception.Create('the program has no line to stop at');
+  Result := DebuggeeLine(ProgramName, ASnippet);
 end;
 
 procedure TDebugValueCase.SetUp;
@@ -183,7 +128,7 @@ begin
   AssertTrue('the adapter starts', FHarness.Start(['--session=test'],
     Answer));
   Places := Default(TTyDebugBreakpointSet);
-  Places.FileName := ObjectsSource;
+  Places.FileName := DebuggeeSource(ProgramName);
   SetLength(Places.Lines, 1);
   Places.Lines[0].Line := StopLine;
   if FFirstLine <> '' then
@@ -193,7 +138,7 @@ begin
   end;
   FHarness.Ask(dbgBreakpoints, EncodeDebugBreakpointSet(Places), Answer);
   Launch := Default(TTyDebugLaunch);
-  Launch.ExecutablePath := ObjectsPath(DebugFormat);
+  Launch.ExecutablePath := DebuggeePath(ProgramName, DebugFormat);
   Launch.WorkingDirectory := FRoot;
   if FArgument <> '' then
     Launch.Arguments := [FArgument];
@@ -403,8 +348,8 @@ begin
   Is_('Empty', 'nil', 'TStringList', False, False);
   Is_('Place', '(X: 7; Y: 8)', 'TPlace', True, False);
   Is_('Labelled', '{TSquare}', 'ILabelled', True, False);
-  Is_('Line', '''a line''', 'AnsiString', False, False);
-  Is_('Short', '''short''', '{string}', False, False);
+  Is_('Line', '''a line''', 'AnsiString', False, True);
+  Is_('Short', '''short''', '{string}', False, True);
   Is_('Turn', '299', 'LongInt', False, True);
   AssertEquals('{TShape}', '(' + '0, 0, 0, 0, 0, 0, ...' + ') 250 items',
     Named(All, 'Many').Value);
@@ -548,7 +493,8 @@ begin
   AssertEquals('TShape.Move', Named(All, 'OnMove').Value);
   AssertTrue('a property', Named(All, 'Count').Kind = dlkProperty);
   AssertEquals('Sender.Count', Named(All, 'Count').Expression);
-  AssertFalse('is not written', Named(All, 'Count').CanChange);
+  AssertTrue('is written through its field', Named(All,
+    'Count').CanChange);
   AssertTrue('one with a function waits', Named(All, 'Caption').Waits);
   AssertEquals('...', Named(All, 'Caption').Value);
   AssertFalse('an indexed one is not read', Named(All,
@@ -564,7 +510,7 @@ begin
   AssertEquals('Caption=''whole 3''|Fifth=50|Veiled=True|Next=nil|',
     Read(Group, ['Caption', 'Fifth', 'Veiled', 'Next']));
   AssertEquals('Wide=''whole wide''|', Read(Group, ['Wide']));
-  if SysUtils.GetEnvironmentVariable(CompilerVariable) = '' then
+  if DebuggeeCompilerIsUsual then
     AssertEquals('Half=1.5|', Read(Group, ['Half']))
   else
     AssertEquals('Half=cannot be read|', Read(Group, ['Half']));
@@ -949,11 +895,7 @@ begin
 end;
 
 initialization
-  CompiledObjects := TStringList.Create;
   RegisterTest(TDebugOldFormatTests);
   RegisterTest(TDebugValueTests);
-
-finalization
-  RemoveObjects;
 
 end.

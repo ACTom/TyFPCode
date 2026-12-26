@@ -77,6 +77,7 @@ resourcestring
   CommandTitleCompleteCode = 'Complete Code';
   CommandTitleAddUnit = 'Add Unit to Uses...';
   CommandTitleRunToCursor = 'Run to Cursor';
+  CommandTitleSetNext = 'Set Next Statement';
   CommandTitleShowTesting = 'Testing';
   CommandTitleTestAll = 'Run All Tests';
   CommandTitleTestAtCursor = 'Run the Test at the Cursor';
@@ -195,6 +196,7 @@ resourcestring
   CommandTitleDebugStepInto = 'Step Into';
   CommandTitleDebugStepOut = 'Step Out';
   CommandTitleDebugStop = 'Stop Debugging';
+  CommandTitleDebugRestart = 'Restart Debugging';
   CommandTitleToggleBreakpoint = 'Toggle Breakpoint';
   CommandTitleBuild = 'Build';
   CommandTitleRebuild = 'Rebuild';
@@ -444,7 +446,11 @@ begin
   Add('workbench.debug.stepinto', CommandTitleDebugStepInto, '', 'F7');
   Add('workbench.debug.stepout', CommandTitleDebugStepOut, '', 'Shift+F8');
   Add('workbench.debug.runtocursor', CommandTitleRunToCursor, '', 'F4');
+  Add('workbench.debug.setnext', CommandTitleSetNext, '',
+    'Ctrl+Shift+F10');
   Add('workbench.debug.stop', CommandTitleDebugStop, '', '');
+  Add('workbench.debug.restart', CommandTitleDebugRestart, 'rotate-ccw',
+    'Ctrl+Shift+F5');
   Add('workbench.test.all', CommandTitleTestAll, 'flask-conical',
     'Ctrl+Shift+F9');
   Add('workbench.test.atcursor', CommandTitleTestAtCursor, '', 'Alt+F9');

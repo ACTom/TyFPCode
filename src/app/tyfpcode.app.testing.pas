@@ -50,6 +50,7 @@ type
     FScanned: string;
     FState: TTyTestingState;
     FStopped: Boolean;
+    FDebugged: TTyTestWish;
     FWish: TTyTestWish;
     function GetCount: Integer;
     function GetProject(AIndex: Integer): TTyTestProject;
@@ -72,6 +73,7 @@ type
     procedure RunFailed;
     procedure RunTests(const AProject: string; const ATests: TStringArray);
     procedure DebugTest(const AProject, ATest: string);
+    procedure DebugAgain;
     procedure Stop;
     function CountOf(AState: TTyTestState): Integer;
     function Done: Integer;
@@ -335,6 +337,12 @@ begin
   FQueue[High(FQueue)].Debug := True;
 end;
 
+procedure TTyTesting.DebugAgain;
+begin
+  if Length(FDebugged.Tests) > 0 then
+    DebugTest(FDebugged.Project, FDebugged.Tests[0]);
+end;
+
 procedure TTyTesting.RunAll;
 var
   Project_: TTyTestProject;
@@ -488,6 +496,7 @@ begin
   else if FWish.Debug then
   begin
     FState := tisIdle;
+    FDebugged := FWish;
     Spec := ASpec;
     Spec.Arguments := ['--format=plain', '--suite=' +
       TestName(Known.Session.Rows[Numbers[0]])];

@@ -12,6 +12,7 @@ const
   EditorMarkCurrent = 2;
   EditorMarkBookmark = 4;
   EditorMarkMuted = 8;
+  EditorMarkTarget = 16;
   EditorMarkNumberShift = 8;
   EditorMarkTag = 7301;
 
@@ -34,7 +35,8 @@ type
   public
     constructor Create(const AEditors: array of TATSynEdit);
     procedure Show(const APath: string; const ABreakpoints,
-      ABookmarks: TTyLineMarkArray; ACurrentLine: Integer);
+      ABookmarks: TTyLineMarkArray; ACurrentLine: Integer;
+      ATargetLine: Integer = 0);
   end;
 
 implementation
@@ -124,7 +126,7 @@ var
   Centre, Number, Radius, Room: Integer;
 begin
   if (ABookmarkKind and (EditorMarkBreakpoint or EditorMarkCurrent or
-    EditorMarkBookmark)) = 0 then
+    EditorMarkTarget or EditorMarkBookmark)) = 0 then
     Exit;
   AHandled := True;
   Radius := (ARect.Bottom - ARect.Top) div 3;
@@ -146,12 +148,14 @@ begin
   end;
   if ((ABookmarkKind and EditorMarkBookmark) <> 0) and (Number >= 0) then
     DrawNumber(C, ARect, Number);
-  if (ABookmarkKind and EditorMarkCurrent) <> 0 then
+  if (ABookmarkKind and (EditorMarkCurrent or EditorMarkTarget)) <> 0 then
   begin
     Arrow[0] := Point(ARect.Left + 2, Centre - Radius);
     Arrow[1] := Point(ARect.Left + 2 + 2 * Radius, Centre);
     Arrow[2] := Point(ARect.Left + 2, Centre + Radius);
     C.Brush.Color := CurrentFillColour;
+    if (ABookmarkKind and EditorMarkTarget) <> 0 then
+      C.Brush.Color := ThemeTokenColor('--code-gutter-bg');
     C.Pen.Color := CurrentLineColour;
     C.Polygon(Arrow);
   end;
@@ -160,7 +164,7 @@ end;
 procedure TTyEditorMarks.HandleColor(Sender: TObject;
   ABookmarkKind: Integer; var AColor: TColor);
 begin
-  if (ABookmarkKind and EditorMarkCurrent) <> 0 then
+  if (ABookmarkKind and (EditorMarkCurrent or EditorMarkTarget)) <> 0 then
   begin
     if ActiveProductTheme = ptDark then
       AColor := TColor($19464C)
@@ -193,7 +197,7 @@ begin
 end;
 
 procedure TTyEditorMarks.Show(const APath: string; const ABreakpoints,
-  ABookmarks: TTyLineMarkArray; ACurrentLine: Integer);
+  ABookmarks: TTyLineMarkArray; ACurrentLine, ATargetLine: Integer);
 var
   Editor: TATSynEdit;
   Kinds: array of Integer;
@@ -232,6 +236,7 @@ begin
     Take(Mark.Line, EditorMarkBookmark or ((Mark.Tag + 1) shl
       EditorMarkNumberShift));
   Take(ACurrentLine, EditorMarkCurrent);
+  Take(ATargetLine, EditorMarkTarget);
   if (Signature = FShown) and SignsAreThere then
     Exit;
   FShown := Signature;

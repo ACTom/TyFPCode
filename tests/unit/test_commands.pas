@@ -75,7 +75,7 @@ begin
   Registry := TTyCommandRegistry.Create;
   try
     RegisterWorkbenchCommands(Registry);
-    for Entry in WorkbenchMenu do
+    for Entry in Concat(WorkbenchMenu, EditorMenu) do
       if Entry.Part = mpCommand then
         AssertTrue(Entry.Id + ' is registered',
           Registry.TryFind(Entry.Id, Item));

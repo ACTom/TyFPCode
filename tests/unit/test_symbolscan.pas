@@ -147,11 +147,14 @@ begin
     Text := Text + Found.Owner + '.' + Found.Name;
     if Found.IsIndexed then
       Text := Text + '[]';
-    Text := Text + ':' + Found.TypeName + '=' + Found.Reader + '|';
+    Text := Text + ':' + Found.TypeName + '=' + Found.Reader;
+    if Found.Writer <> '' then
+      Text := Text + '/' + Found.Writer;
+    Text := Text + '|';
   end;
-  AssertEquals('TA.Plain:Integer=FPlain|' +
+  AssertEquals('TA.Plain:Integer=FPlain/SetPlain|' +
     'TA.Items[]:specialize TList<Integer>=GetItem|' +
-    'TA.Deep:string=FPlace.Name|TA.Fifth:Integer=GetOne(5)|' +
+    'TA.Deep:string=FPlace.Name|TA.Fifth:Integer=GetOne(5)/SetOne(5)|' +
     'TA.Hidden:unit1.TB=GetHidden|' +
     'TC.Last:Char=FLast|', Text);
 end;

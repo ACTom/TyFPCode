@@ -43,6 +43,11 @@ type
     procedure BreakpointStatesComeFromTheAnswer;
     procedure TerminatingEndsTheSessionWithoutAFailure;
     procedure BreakpointStatesFollowTheProgramsStart;
+    procedure RequestsNameTheThreadThatIsLookedAt;
+    procedure EachThreadKeepsItsOwnStack;
+    procedure ThreadsAreAskedOnceForAStop;
+    procedure ANewStopLooksAtItsOwnThread;
+    procedure AMoveIsCountedWithItsRefusal;
   end;
 
 implementation
@@ -138,6 +143,7 @@ var
   Stop: TTyDebugStop;
 begin
   Stop := Default(TTyDebugStop);
+  Stop.ThreadId := 7;
   Stop.Reason := dsrBreakpoint;
   Stop.FileName := 'D:\work\app.lpr';
   Stop.Line := ALine;
@@ -428,6 +434,126 @@ begin
   AssertTrue('once it starts the adapter says where it holds',
     FClient.BreakpointState('D:\work\app.lpr', 10) = dbsVerified);
   AssertTrue('and the program still runs', FClient.State = dcsRunning);
+end;
+
+procedure TDebugClientTests.RequestsNameTheThreadThatIsLookedAt;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  AssertEquals('the stopped one', Int64(7), FClient.Thread);
+  FClient.StepOver;
+  AssertEquals('needs no number', Int64(0), LastRequest.ThreadId);
+  FClient.Thread := 9;
+  FClient.StepOver;
+  AssertEquals(Int64(9), LastRequest.ThreadId);
+  FClient.AskValues(dbgVariables, '', 2);
+  AssertEquals(Int64(9), LastRequest.ThreadId);
+  FClient.Thread := 7;
+  FClient.StepOver;
+  AssertEquals('back at the stopped one', Int64(0), LastRequest.ThreadId);
+end;
+
+function OneFrame(const AName: string): string;
+var
+  Frames: TTyDebugFrames;
+begin
+  SetLength(Frames, 1);
+  Frames[0].FunctionName := AName;
+  Result := EncodeDebugFrames(Frames);
+end;
+
+procedure TDebugClientTests.EachThreadKeepsItsOwnStack;
+var
+  Count: Integer;
+  Frames: TTyDebugFrames;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  FClient.RequestStack;
+  Count := Runner.Written.Count;
+  FClient.AskStack(7);
+  AssertEquals('it is on its way already', Count, Runner.Written.Count);
+  Answer(LastRequest, dbgOk, OneFrame('Main'), 1);
+  FClient.AskStack(9);
+  AssertEquals(Int64(9), LastRequest.ThreadId);
+  AssertFalse('not here yet', FClient.FramesOf(9, Frames));
+  Answer(LastRequest, dbgOk, OneFrame('Other'), 1);
+  AssertTrue(FClient.FramesOf(9, Frames));
+  AssertEquals('Other', Frames[0].FunctionName);
+  AssertEquals('the one that is looked at', 'Main',
+    FClient.Frames[0].FunctionName);
+  FClient.Thread := 9;
+  AssertEquals('Other', FClient.Frames[0].FunctionName);
+  FClient.AskStack(11);
+  Answer(LastRequest, dbgProtocolError, '', 1, 'this thread has ended.');
+  AssertTrue('a refusal is an answer', FClient.FramesOf(11, Frames) and
+    (Length(Frames) = 0));
+end;
+
+procedure TDebugClientTests.ThreadsAreAskedOnceForAStop;
+var
+  Count: Integer;
+  Threads: TTyDebugThreads;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  FClient.AskThreads;
+  AssertTrue(LastRequest.Verb = dbgThreads);
+  Count := Runner.Written.Count;
+  FClient.AskThreads;
+  AssertEquals('not twice', Count, Runner.Written.Count);
+  SetLength(Threads, 2);
+  Threads[1].Name := 'Loader';
+  Answer(LastRequest, dbgOk, EncodeDebugThreads(Threads), 1);
+  AssertEquals('Loader', FClient.Threads[1].Name);
+  FClient.AskThreads;
+  AssertEquals('nor when they are here', Count, Runner.Written.Count);
+  StopAt(43, 2);
+  AssertEquals('they stay until the new ones come', 2,
+    Length(FClient.Threads));
+  FClient.AskThreads;
+  AssertEquals('the next stop asks again', Count + 1, Runner.Written.Count);
+end;
+
+procedure TDebugClientTests.ANewStopLooksAtItsOwnThread;
+var
+  Frames: TTyDebugFrames;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  FClient.AskStack(9);
+  Answer(LastRequest, dbgOk, OneFrame('Other'), 1);
+  FClient.Thread := 9;
+  StopAt(43, 2);
+  AssertEquals(Int64(7), FClient.Thread);
+  AssertFalse('old stacks are gone', FClient.FramesOf(9, Frames));
+end;
+
+procedure TDebugClientTests.AMoveIsCountedWithItsRefusal;
+var
+  Move_: TTyDebugMove;
+  Reason: string;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  Move_ := Default(TTyDebugMove);
+  Move_.FileName := 'D:\work\app.lpr';
+  Move_.Line := 45;
+  Move_.CrossesTry := True;
+  FClient.MoveTo(Move_);
+  AssertTrue(LastRequest.Verb = dbgMoveTo);
+  AssertTrue(DecodeDebugMove(LastRequest.Payload, Move_, Reason));
+  AssertEquals(45, Move_.Line);
+  AssertTrue(Move_.CrossesTry);
+  Answer(LastRequest, dbgProtocolError, '', 1, 'line 45 has no code.');
+  AssertEquals(1, FClient.MoveCount);
+  AssertEquals('line 45 has no code.', FClient.MoveError);
+  AssertTrue('what was asked before is asked again',
+    LastRequest.Verb = dbgStack);
+  FClient.MoveTo(Move_);
+  Answer(LastRequest, dbgOk, '', 1);
+  AssertEquals(2, FClient.MoveCount);
+  AssertEquals('', FClient.MoveError);
 end;
 
 initialization

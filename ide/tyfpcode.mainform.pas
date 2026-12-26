@@ -125,6 +125,7 @@ type
     FChangedOnDisk: TStringList;
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
+    FEditorMenu: TTyPopupMenu;
     FManageMenu: TTyPopupMenu;
     FStripClickPending: Boolean;
     FContextTab: Integer;
@@ -410,6 +411,8 @@ type
     function NewMenuLeaf(const ACaption: string;
       AHandler: TNotifyEvent): TMenuItem;
     procedure BuildWorkbenchMenu;
+    procedure BuildEditorMenu;
+    procedure HandleEditorMenu(Sender: TObject);
     function BottomWindowForPage(const APageId: string): TTyToolWindow;
     function PageIdForBottomWindow(AWindow: TTyCustomToolWindow): string;
     procedure SelectBottomPage(const APageId: string);
@@ -427,7 +430,7 @@ type
     procedure HandleDebugAsk(Sender: TObject);
     procedure RevealDebugWindow(Sender: TObject);
     procedure HandleDebugColumns(Sender: TObject);
-    procedure ChooseDebugFrame(AIndex: Integer);
+    procedure ChooseDebugFrame(AThread: Int64; AFrame: Integer);
     procedure ReadDebugWidth;
     procedure TakeDebugWidth;
     function DebugViewIsShown: Boolean;
@@ -800,6 +803,8 @@ type
     procedure HandleDebugStepIntoClick(Sender: TObject);
     procedure HandleDebugStepOutClick(Sender: TObject);
     procedure HandleDebugStopClick(Sender: TObject);
+    procedure HandleDebugRestartClick(Sender: TObject);
+    procedure StartDebuggingAgain;
     procedure HandleCodeGutterClick(Sender: TObject; ABand: Integer;
       ALineNum: Integer; var AHandled: Boolean);
     procedure HandleCodeEditorMouseMove(Sender: TObject; Shift: TShiftState;
@@ -1264,6 +1269,9 @@ resourcestring
   DebugStateStarting = 'Starting the program...';
   DebugStateRunning = 'Running.';
   DebugStateStoppedFormat = 'Stopped (%s) at %s:%d';
+  DebugStateStoppedOnlyFormat = 'Stopped (%s)';
+  DebugMoveRefused = 'The next statement stays where it is';
+  DebugStateThreadFormat = '%s, looking at %s';
   DebugStateExitedFormat = 'The program exited with code %d.';
   DebugStateFailedFormat = 'Debugging failed: %s';
   CommandRelaunchUnavailable =
@@ -1758,6 +1766,30 @@ begin
   {$ENDIF}
 end;
 
+procedure TMainForm.BuildEditorMenu;
+
+  procedure Offer(AEditor: TATSynEdit);
+  begin
+    AEditor.PopupText := FEditorMenu;
+    AEditor.OptMouseRightClickMovesCaret := True;
+  end;
+
+begin
+  FEditorMenu := TTyPopupMenu.Create(Self);
+  FEditorMenu.Name := 'EditorMenu';
+  FEditorMenu.Images := TyFPCodeMenuIcons.Images;
+  FEditorMenu.OnPopup := @HandleEditorMenu;
+  FCommandMenu.Build(FEditorMenu.Items, EditorMenu);
+  Offer(FCodeEditor);
+  Offer(FSecondEditor);
+  Offer(FThirdEditor);
+end;
+
+procedure TMainForm.HandleEditorMenu(Sender: TObject);
+begin
+  FCommandMenu.Refresh(FEditorMenu.Items);
+end;
+
 function TMainForm.IsShortcut(var Message: TLMKey): Boolean;
 begin
   Result := False;
@@ -1862,6 +1894,7 @@ begin
   On_('workbench.debug.stepinto', @HandleDebugStepIntoClick);
   On_('workbench.debug.stepout', @HandleDebugStepOutClick);
   On_('workbench.debug.stop', @HandleDebugStopClick);
+  On_('workbench.debug.restart', @HandleDebugRestartClick);
   On_('workbench.debug.togglebreakpoint', @HandleToggleBreakpointClick);
   On_('workbench.bindtoolchain', @HandleBindToolchainClick);
   On_('workbench.designerpackages', @HandleDesignerPackagesClick);
@@ -2083,7 +2116,7 @@ begin
   FDebugDesk.OnReveal := @RevealDebugWindow;
   FDebugDesk.OnIgnore := @IgnoreException;
   FDebugDesk.OnLaunch := @HandleRunToLaunch;
-  FDebugDesk.Bind(FController);
+  FDebugDesk.Bind(FController, FEditorDesk);
   for Id in DebugDeskCommands do
     FCenterRegistry.Bind(Id, @FDebugDesk.RunCommand,
       @FDebugDesk.AskCommand);
@@ -2577,7 +2610,7 @@ begin
       Need(FController.CanLaunch, AppMessageRunNeedsBuild);
     'workbench.stop':
       Need(FController.CanStop, CommandNothingToStop);
-    'workbench.debug.stop':
+    'workbench.debug.stop', 'workbench.debug.restart':
       Need(FController.Debugging, CommandDebugNeedsASession);
     'workbench.debug.pause':
       Need(FController.DebugState = dcsRunning, CommandDebugNeedsARun);
@@ -3419,6 +3452,7 @@ begin
   FDebugFrame.StepIntoButton.OnClick := @HandleDebugStepIntoClick;
   FDebugFrame.StepOutButton.OnClick := @HandleDebugStepOutClick;
   FDebugFrame.DebugStopButton.OnClick := @HandleDebugStopClick;
+  FDebugFrame.RestartButton.OnClick := @HandleDebugRestartClick;
   FDebugFrame.OnColumns := @HandleDebugColumns;
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
   FSourceControlFrame.Name := 'SourceControlFrame';
@@ -3566,6 +3600,7 @@ begin
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;
   FThirdEditor.OnKeyDown := @HandleCodeEditorKey;
+  BuildEditorMenu;
   FCodeEditor.OnClickGutter := @HandleCodeGutterClick;
   FSecondEditor.OnClickGutter := @HandleCodeGutterClick;
   FThirdEditor.OnClickGutter := @HandleCodeGutterClick;
@@ -9671,21 +9706,41 @@ begin
   FController.StopDebugging;
 end;
 
-procedure TMainForm.ChooseDebugFrame(AIndex: Integer);
+procedure TMainForm.HandleDebugRestartClick(Sender: TObject);
+begin
+  if FController.RestartDebugging then
+    ExpectAnswer;
+end;
+
+procedure TMainForm.StartDebuggingAgain;
+begin
+  if FController.DebugsATest and Assigned(FTestingDesk) then
+  begin
+    FTestingDesk.Testing.DebugAgain;
+    Exit;
+  end;
+  FController.ForgetRunToCursor;
+  StartLaunch(tlkDebug);
+end;
+
+procedure TMainForm.ChooseDebugFrame(AThread: Int64; AFrame: Integer);
 var
   Frames: TTyDebugFrames;
 begin
-  Frames := FController.DebugFrames;
-  if (AIndex < 0) or (AIndex > High(Frames)) then
+  if FController.DebugState <> dcsStopped then
     Exit;
-  if AIndex <> FController.DebugFrame then
-  begin
-    FController.SelectDebugFrame(AIndex);
-    ExpectAnswer;
-  end;
-  FDebugFrame.ShowFrames(Frames, AIndex);
-  if (Frames[AIndex].Line > 0) and FileExists(Frames[AIndex].FileName) then
-    GoToPlace(Frames[AIndex].FileName, Frames[AIndex].Line);
+  if AFrame < 0 then
+    FController.SelectDebugThread(AThread)
+  else
+    FController.SelectDebugFrame(AFrame, AThread);
+  ExpectAnswer;
+  RefreshDebug;
+  FDebugFrame.ShowState(DebugStateText, FController.Debugging,
+    FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
+  Frames := FController.DebugFrames;
+  if (AFrame >= 0) and (AFrame <= High(Frames)) and
+    (Frames[AFrame].Line > 0) and FileExists(Frames[AFrame].FileName) then
+    GoToPlace(Frames[AFrame].FileName, Frames[AFrame].Line);
 end;
 
 procedure TMainForm.RevealDebugWindow(Sender: TObject);
@@ -9889,10 +9944,18 @@ begin
     dcsStarting: Result := DebugStateStarting;
     dcsRunning: Result := DebugStateRunning;
     dcsStopped:
-      Result := Format(DebugStateStoppedFormat, [
-        DebugStopReasonName(FController.DebugStop.Reason),
-        ExtractFileName(FController.DebugStop.FileName),
-        FController.DebugStop.Line]);
+      begin
+        Result := Format(DebugStateStoppedFormat, [
+          DebugStopReasonName(FController.DebugStop.Reason),
+          ExtractFileName(FController.DebugStop.FileName),
+          FController.DebugStop.Line]);
+        if FController.DebugStop.FileName = '' then
+          Result := Format(DebugStateStoppedOnlyFormat, [
+            DebugStopReasonName(FController.DebugStop.Reason)]);
+        if FController.DebugThreadName <> '' then
+          Result := Format(DebugStateThreadFormat, [Result,
+            FController.DebugThreadName]);
+      end;
     dcsExited:
       Result := Format(DebugStateExitedFormat, [0]);
     dcsFailed:
@@ -9903,9 +9966,13 @@ begin
 end;
 
 procedure TMainForm.RefreshDebug;
+var
+  Reason: string;
 begin
   if not Assigned(FDebugFrame) then
     Exit;
+  if FController.TakeMoveRefusal(Reason) then
+    ShowToast(DebugMoveRefused, Reason, atWarning);
   RefreshDebugMarks;
   if Assigned(FDebugDesk) then
   begin
@@ -9919,7 +9986,6 @@ begin
   FDebugViewState := FController.DebugState;
   FDebugFrame.ShowState(DebugStateText, FController.Debugging,
     FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
-  FDebugFrame.ShowFrames(FController.DebugFrames, FController.DebugFrame);
 end;
 
 function TMainForm.DebugViewIsShown: Boolean;
@@ -14103,6 +14169,8 @@ begin
   RunPendingStripClick;
   PreviousState := FController.OperationState;
   FController.Poll;
+  if FController.TakeRestart then
+    StartDebuggingAgain;
   RunPendingRename;
   RunPendingChange;
   if Assigned(FWelcomeFrame) then

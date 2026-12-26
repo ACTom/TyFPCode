@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, ATSynEdit, tyControls.Alert, tyfpcode.app.commandcenter, tyfpcode.app.controller,
   tyfpcode.core.linemarks, tyfpcode.debug.payload,
   tyfpcode.debug.valuetree,
-  tyfpcode.ui.bookmarksframe, tyfpcode.ui.breakpointframe,
+  tyfpcode.ui.arrowdrag, tyfpcode.ui.bookmarksframe,
+  tyfpcode.ui.breakpointframe,
   tyfpcode.ui.debugframe, tyfpcode.ui.editordesk,
   tyfpcode.ui.evaluateframe, tyfpcode.ui.framedialog,
   tyfpcode.ui.textframe, tyfpcode.ui.valuesframe;
@@ -18,6 +19,9 @@ type
 
   TTyDebugDesk = class(TComponent)
   private
+    FArrow: TTyArrowDrag;
+    FArrowEpoch: Int64;
+    FEditorDesk: TTyEditorDesk;
     FBreakpoint: TTyPlacedMark;
     FBreakpoints: TTyPlacedMarks;
     FBreakpointRevision: Integer;
@@ -27,7 +31,7 @@ type
     FFrame: TTyRunDebugFrame;
     FGutterLine: Integer;
     FOnAsk: TNotifyEvent;
-    FOnChooseFrame: TTyChosenRowEvent;
+    FOnChooseFrame: TTyChosenFrameEvent;
     FOnGo: TTyPlaceEvent;
     FOnIgnore: TTyIgnoreEvent;
     FOnLaunch: TNotifyEvent;
@@ -41,6 +45,10 @@ type
     FIsInSight: Boolean;
     FText: TTyTextFrame;
     FTextDialog: TTyFrameDialog;
+    FTextEpoch: Int64;
+    FTextFrameNumber: Integer;
+    FTextThread: Int64;
+    FTextMayChange: Boolean;
     FTextOf: string;
     function CaretLine: Integer;
     function CaretWord: string;
@@ -58,6 +66,12 @@ type
     procedure HandleBreakpointProperties(Sender: TObject);
     procedure HandleBreakpointRemove(Sender: TObject);
     procedure HandleBreakpointRemoveAll(Sender: TObject);
+    procedure HandleArrowBegin(Sender: TObject);
+    procedure HandleArrowClick(ALine: Integer);
+    procedure HandleArrowDrop(ALine: Integer);
+    procedure HandleArrowTarget(ALine: Integer);
+    procedure HandleGutterNext(Sender: TObject);
+    procedure SetNext(ALine: Integer; AThread: Int64);
     procedure HandleGutterCursor(Sender: TObject);
     procedure HandleGutterEnable(Sender: TObject);
     procedure HandleGutterMenu(Sender: TObject);
@@ -67,11 +81,15 @@ type
     procedure HandleAddWatch(const AExpression: string);
     procedure HandleAsk(Sender: TObject);
     procedure HandleChangeValue(const AExpression, AText: string);
-    procedure HandleChooseFrame(AIndex: Integer);
+    procedure HandleChooseFrame(AThread: Int64; AFrame: Integer);
+    procedure HandleStackOpened(Sender: TObject);
     procedure HandleEvaluateClosed(Sender: TObject);
     procedure HandleOtherType(ASender: TObject; ANode: Integer);
     procedure HandleRefreshValues(Sender: TObject);
-    procedure HandleShowText(const AExpression: string);
+    function IsWhereTextIs: Boolean;
+    procedure HandleTextChangeClick(Sender: TObject);
+    procedure HandleShowText(const AExpression: string;
+      ACanChange: Boolean);
     procedure HandleWatchExpression(AIndex: Integer; const AText: string);
     procedure Evaluate;
     procedure ShowTextWhenHere;
@@ -83,11 +101,13 @@ type
     constructor Create(AOwner: TComponent; AFocused: TTyFocusedEditor;
       const AEditors: array of TATSynEdit;
       AFrame: TTyRunDebugFrame); reintroduce;
-    procedure Bind(AController: TAppController);
+    procedure Bind(AController: TAppController;
+      AEditorDesk: TTyEditorDesk);
     procedure Refresh;
     procedure RunCommand(const AId: string);
     procedure AskCommand(const AId: string; var AState: TTyCommandState);
     procedure SetGutterLine(ALine: Integer);
+    property Arrow: TTyArrowDrag read FArrow;
     property Dialog: TTyFrameDialog read FDialog;
     property Properties: TTyBreakpointFrame read FProperties;
     property Evaluation: TTyEvaluateFrame read FEvaluate;
@@ -96,7 +116,7 @@ type
     property TextDialog: TTyFrameDialog read FTextDialog;
     property TextFrame: TTyTextFrame read FText;
     property OnAsk: TNotifyEvent read FOnAsk write FOnAsk;
-    property OnChooseFrame: TTyChosenRowEvent read FOnChooseFrame
+    property OnChooseFrame: TTyChosenFrameEvent read FOnChooseFrame
       write FOnChooseFrame;
     property OnGo: TTyPlaceEvent read FOnGo write FOnGo;
     property OnIgnore: TTyIgnoreEvent read FOnIgnore write FOnIgnore;
@@ -105,8 +125,8 @@ type
   end;
 
 const
-  DebugDeskCommands: array[0..4] of string = (
-    'workbench.debug.evaluate',
+  DebugDeskCommands: array[0..5] of string = (
+    'workbench.debug.evaluate', 'workbench.debug.setnext',
     'workbench.debug.runtocursor', 'workbench.debug.addwatch',
     'workbench.debug.breakpointproperties',
     'workbench.debug.ignoreexception');
@@ -170,6 +190,7 @@ begin
   FFrame.OnBreakpointCheck := @HandleBreakpointCheck;
   FFrame.OnBreakpointGo := @HandleBreakpointGo;
   FFrame.OnChooseFrame := @HandleChooseFrame;
+  FFrame.OnStackOpened := @HandleStackOpened;
   FFrame.BreakpointsMenu.OnPopup := @HandleBreakpointMenu;
   FFrame.GoToItem.OnClick := @HandleBreakpointGo;
   FFrame.PropertiesItem.OnClick := @HandleBreakpointProperties;
@@ -180,6 +201,12 @@ begin
   FFrame.GutterEnableItem.OnClick := @HandleGutterEnable;
   FFrame.GutterPropertiesItem.OnClick := @HandleGutterProperties;
   FFrame.GutterCursorItem.OnClick := @HandleGutterCursor;
+  FFrame.GutterNextItem.OnClick := @HandleGutterNext;
+  FArrow := TTyArrowDrag.Create(Self, AEditors);
+  FArrow.OnBegin := @HandleArrowBegin;
+  FArrow.OnClick := @HandleArrowClick;
+  FArrow.OnDrop := @HandleArrowDrop;
+  FArrow.OnTarget := @HandleArrowTarget;
   Attach(FFrame.Locals);
   Attach(FFrame.Watch);
   FFrame.Watch.OnWatchText := @HandleWatchExpression;
@@ -200,11 +227,16 @@ begin
   AValues.OnShowText := @HandleShowText;
 end;
 
-procedure TTyDebugDesk.Bind(AController: TAppController);
+procedure TTyDebugDesk.Bind(AController: TAppController;
+  AEditorDesk: TTyEditorDesk);
 begin
   FController := AController;
+  FEditorDesk := AEditorDesk;
+  FArrow.OnArrow := @FEditorDesk.ArrowLine;
+  FArrow.OnMay := @FController.MayMoveNextTo;
   FFrame.Locals.Bind(FController.DebugValues.Locals);
   FFrame.Watch.Bind(FController.DebugValues.Watched);
+  FFrame.BindStack(FController.CallStack);
 end;
 
 function TTyDebugDesk.CaretLine: Integer;
@@ -333,6 +365,8 @@ begin
     not FFrame.LocalsSection.Collapsed;
   FController.DebugValues.Watched.IsShown := FIsInSight and
     not FFrame.WatchSection.Collapsed;
+  if FIsInSight and not FFrame.StackSection.Collapsed then
+    FController.AskDebugThreads;
   FFrame.Render;
   if Assigned(FEvaluate) then
     FEvaluate.Values.Render;
@@ -345,6 +379,9 @@ begin
       ShowBreakpoints;
     FSeenHits := HitsText;
   end;
+  if FArrow.IsDragging and ((FEditorDesk.ArrowLine = 0) or
+    (FController.DebugStopEpoch <> FArrowEpoch)) then
+    FArrow.Cancel;
   if FController.DebugChanges <> FSeenChanges then
   begin
     FSeenChanges := FController.DebugChanges;
@@ -471,12 +508,14 @@ begin
   Place := AEditor.ScreenToClient(AScreenPlace);
   Result := AEditor.ClientPosToCaretPos(ATPoint(Place.X, Place.Y),
     Details).Y + 1;
+  if Details.BelowAllText then
+    Result := 0;
 end;
 
 procedure TTyDebugDesk.HandleGutterMenu(Sender: TObject);
 var
   Editor: TATSynEdit;
-  Known: Boolean;
+  IsLine, Known: Boolean;
 begin
   if Sender is TPopupMenu then
   begin
@@ -484,12 +523,16 @@ begin
     if Assigned(Editor) then
       FGutterLine := LineAt(Editor, TPopupMenu(Sender).PopupPoint);
   end;
-  Known := Assigned(FController.Document) and (FGutterLine > 0) and
-    HasBreakpoint(FController.Document.Path, FGutterLine);
+  IsLine := Assigned(FController.Document) and (FGutterLine > 0);
+  Known := IsLine and HasBreakpoint(FController.Document.Path, FGutterLine);
   FFrame.GutterEnableItem.Enabled := Known;
   FFrame.GutterEnableItem.Checked := Known and FController.BreakpointDetail(
     FController.Document.Path, FGutterLine).Enabled;
-  FFrame.GutterCursorItem.Enabled := Assigned(FController.Document) and
+  FFrame.GutterToggleItem.Enabled := IsLine;
+  FFrame.GutterPropertiesItem.Enabled := IsLine;
+  FFrame.GutterNextItem.Enabled := IsLine and
+    (FController.DebugState = dcsStopped);
+  FFrame.GutterCursorItem.Enabled := IsLine and
     ((FController.DebugState = dcsStopped) or
     not FController.Debugging and FController.CanLaunch);
 end;
@@ -524,6 +567,43 @@ begin
     FOnLaunch(Self);
 end;
 
+procedure TTyDebugDesk.SetNext(ALine: Integer; AThread: Int64);
+begin
+  if Assigned(FController.Document) and FController.MoveNextStatement(
+    FController.Document.Path, ALine, AThread) and Assigned(FOnAsk) then
+    FOnAsk(Self);
+end;
+
+procedure TTyDebugDesk.HandleGutterNext(Sender: TObject);
+begin
+  SetNext(FGutterLine, 0);
+end;
+
+procedure TTyDebugDesk.HandleArrowBegin(Sender: TObject);
+begin
+  FArrowEpoch := FController.DebugStopEpoch;
+  FController.AskNextPlaces;
+  if Assigned(FOnAsk) then
+    FOnAsk(Self);
+end;
+
+procedure TTyDebugDesk.HandleArrowClick(ALine: Integer);
+begin
+  FController.ToggleBreakpoint(FController.Document.Path, ALine);
+  FEditorDesk.Refresh;
+end;
+
+procedure TTyDebugDesk.HandleArrowDrop(ALine: Integer);
+begin
+  if FController.DebugStopEpoch = FArrowEpoch then
+    SetNext(ALine, FController.DebugStop.ThreadId);
+end;
+
+procedure TTyDebugDesk.HandleArrowTarget(ALine: Integer);
+begin
+  FEditorDesk.TargetLine := ALine;
+end;
+
 procedure TTyDebugDesk.HandleWatchExpression(AIndex: Integer;
   const AText: string);
 begin
@@ -546,14 +626,22 @@ end;
 
 procedure TTyDebugDesk.HandleChangeValue(const AExpression, AText: string);
 begin
-  if FController.DebugState = dcsStopped then
-    FController.ChangeValue(AExpression, AText);
+  if FController.DebugState <> dcsStopped then
+    Exit;
+  FController.ChangeValue(AExpression, AText);
+  HandleAsk(Self);
 end;
 
-procedure TTyDebugDesk.HandleChooseFrame(AIndex: Integer);
+procedure TTyDebugDesk.HandleChooseFrame(AThread: Int64; AFrame: Integer);
 begin
   if Assigned(FOnChooseFrame) then
-    FOnChooseFrame(AIndex);
+    FOnChooseFrame(AThread, AFrame);
+end;
+
+procedure TTyDebugDesk.HandleStackOpened(Sender: TObject);
+begin
+  FController.RefreshCallStack;
+  HandleAsk(Self);
 end;
 
 procedure TTyDebugDesk.HandleRefreshValues(Sender: TObject);
@@ -579,11 +667,30 @@ begin
   end;
 end;
 
-procedure TTyDebugDesk.HandleShowText(const AExpression: string);
+procedure TTyDebugDesk.HandleShowText(const AExpression: string;
+  ACanChange: Boolean);
 begin
   FTextOf := AExpression;
+  FTextMayChange := ACanChange;
+  FTextEpoch := FController.DebugStopEpoch;
+  FTextFrameNumber := FController.DebugFrame;
+  FTextThread := FController.DebugThread;
   FController.DebugValues.AskText(AExpression);
   HandleAsk(Self);
+end;
+
+function TTyDebugDesk.IsWhereTextIs: Boolean;
+begin
+  Result := (FController.DebugStopEpoch = FTextEpoch) and
+    (FController.DebugFrame = FTextFrameNumber) and
+    (FController.DebugThread = FTextThread);
+end;
+
+procedure TTyDebugDesk.HandleTextChangeClick(Sender: TObject);
+begin
+  if FText.IsChanged and IsWhereTextIs then
+    HandleChangeValue(FTextOf, FText.TypedValue);
+  FTextDialog.Finish;
 end;
 
 procedure TTyDebugDesk.ShowTextWhenHere;
@@ -599,11 +706,12 @@ begin
     FTextDialog := TTyFrameDialog.CreateFor(Self, FText, TextWidth_,
       TextHeight_);
     FTextDialog.AnswerWith(nil, FText.CloseButton);
+    FText.ChangeButton.OnClick := @HandleTextChangeClick;
   end;
   if Reason <> '' then
-    FText.WholeText.Text := Reason
+    FText.ShowPlain(Reason)
   else
-    FText.WholeText.Text := UnquotedText(Text);
+    FText.ShowValue(Text, FTextMayChange and IsWhereTextIs);
   FTextDialog.Open(FTextOf);
 end;
 
@@ -643,6 +751,8 @@ begin
         FGutterLine := CaretLine;
         HandleGutterCursor(Self);
       end;
+    'workbench.debug.setnext':
+      SetNext(CaretLine, 0);
     'workbench.debug.addwatch':
       begin
         if Assigned(FOnReveal) then
@@ -686,6 +796,8 @@ begin
   end;
   if AId <> 'workbench.debug.addwatch' then
     Need(Assigned(FController.Document), DebugDeskNeedsFile);
+  if AId = 'workbench.debug.setnext' then
+    Need(FController.DebugState = dcsStopped, DebugDeskNotStopped);
   if AId <> 'workbench.debug.runtocursor' then
     Exit;
   if FController.Debugging then

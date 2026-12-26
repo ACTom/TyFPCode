@@ -63,6 +63,7 @@ type
     procedure AFrameWithoutValuesSaysWhy;
     procedure ARefusedReadIsNotRepeated;
     procedure AnotherFrameMarksNothingAsChanged;
+    procedure AnotherThreadMarksNothingAsChanged;
     procedure WhatWasForgottenIsKnownByItsGeneration;
   end;
 
@@ -640,6 +641,25 @@ begin
   FFake.Answer(2, 'A=2');
   FTree.Poll;
   AssertEquals('another variable, not another value', 'A=2|', Shown);
+end;
+
+procedure TDebugValueTreeTests.AnotherThreadMarksNothingAsChanged;
+begin
+  FTree.ShowExpressions(['A'], False);
+  FTree.Stop('Work', 0, 7);
+  FTree.Poll;
+  FFake.Answer(1, 'A=1');
+  FTree.Poll;
+  FTree.Stop('Work', 0, 8);
+  FTree.Poll;
+  FFake.Answer(2, 'A=2');
+  FTree.Poll;
+  AssertEquals('another variable, not another value', 'A=2|', Shown);
+  FTree.Stop('Work', 0, 8);
+  FTree.Poll;
+  FFake.Answer(3, 'A=3');
+  FTree.Poll;
+  AssertEquals('the same variable has changed', 'A=3!|', Shown);
 end;
 
 procedure TDebugValueTreeTests.WhatWasForgottenIsKnownByItsGeneration;

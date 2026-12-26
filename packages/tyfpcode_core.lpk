@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="432"/>
-    <Files Count="186">
+    <Version Major="0" Minor="9" Release="433"/>
+    <Files Count="189">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -761,6 +761,18 @@
         <Filename Value="..\src\core\tyfpcode.core.backgroundsearch.pas"/>
         <UnitName Value="tyfpcode.core.backgroundsearch"/>
       </Item186>
+      <Item187>
+        <Filename Value="..\src\lang\tyfpcode.lang.tryblocks.pas"/>
+        <UnitName Value="tyfpcode.lang.tryblocks"/>
+      </Item187>
+      <Item188>
+        <Filename Value="..\src\debug\tyfpcode.debug.typedtext.pas"/>
+        <UnitName Value="tyfpcode.debug.typedtext"/>
+      </Item188>
+      <Item189>
+        <Filename Value="..\src\debug\tyfpcode.debug.callstack.pas"/>
+        <UnitName Value="tyfpcode.debug.callstack"/>
+      </Item189>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, TypInfo, DbgIntfBaseTypes, FpDbgClasses, FpDbgInfo,
   FPDbgController, FpDbgUtil, FpdMemoryTools, FpErrorMessages,
   FpPascalParser, FpPascalBuilder, tyfpcode.debug.payload,
-  tyfpcode.debugadapter.calls, tyfpcode.debugadapter.typeinfo;
+  tyfpcode.debugadapter.calls, tyfpcode.debugadapter.stacks,
+  tyfpcode.debugadapter.texts, tyfpcode.debugadapter.typeinfo;
 
 type
   TTyKeptKind = (tkkObject, tkkProperties, tkkRecord, tkkArray, tkkPointer);
@@ -20,8 +21,11 @@ type
     TypeName: string;
     Source: TTyPropertySource;
     Published: TTyPublishedProperty;
+    IsPublished: Boolean;
+    IsDeclared: Boolean;
     Owner: string;
     Reader: string;
+    Writer: string;
     IsIndexed: Boolean;
     Member: Integer;
   end;
@@ -47,6 +51,7 @@ type
 
   TTyKept = record
     Kind: TTyKeptKind;
+    Thread: Integer;
     Frame: Integer;
     Named: string;
     Place: string;
@@ -71,10 +76,14 @@ type
     FPlace: string;
     FSize: Integer;
     FPrinter: TFpPascalPrettyPrinter;
+    FStacks: TTyStacks;
+    FStopped: TDbgThread;
+    FTexts: TTyProgramTexts;
     FThread: TDbgThread;
     FTypes: TTyProgramTypes;
     FUnknown: TTyDebugClasses;
     procedure Enter(AContext: TFpDbgLocationContext);
+    function TakeThreadOf(const AKept: TTyKept): Boolean;
     function Keep(const AKept: TTyKept): Integer;
     function PrintedText(AValue: TFpValue): string;
     function TypeNameOf(AValue: TFpValue): string;
@@ -126,6 +135,7 @@ type
       const AQuestion: TTyDebugQuestion): string;
     function TryViewAs(const AType: string; AFrame, ALimit: Integer;
       var ALine: TTyDebugVariable; out AReason: string): Boolean;
+    function MayWrite(const AProperty: TTyKnownProperty): Boolean;
     function AsProperty(const AKept: TTyKept;
       const AProperty: TTyKnownProperty;
       const ALine: TTyDebugVariable): TTyDebugVariable;
@@ -135,11 +145,13 @@ type
       const AQuestion: TTyDebugQuestion): string;
   public
     constructor Create(AController: TDbgController;
-      AMemReader: TFpDbgMemReaderBase; AMemModel: TFpDbgMemModel;
-      AMemConvertor: TFpDbgMemConvertor);
+      AStacks: TTyStacks; AMemReader: TFpDbgMemReaderBase;
+      AMemModel: TFpDbgMemModel; AMemConvertor: TFpDbgMemConvertor);
     destructor Destroy; override;
-    procedure Use(AThread: TDbgThread);
+    function ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
+    procedure Use(AThread, AStopped: TDbgThread);
     procedure Forget;
+    function ThreadClassOf(AThread: TDbgThread; AFrame: Integer): string;
     procedure Declare(const ADeclared: TTyDebugDeclarations);
     function Locals(AFrame: Integer; out ALines: TTyDebugVariables): Boolean;
     function Evaluate(const AQuestion: TTyDebugQuestion; AFrame: Integer;
@@ -149,7 +161,13 @@ type
     function Read(const AOpening: TTyDebugOpening; out ALines: TTyDebugLines;
       out AReason: string): Boolean;
     function PlaceToWrite(const AExpression: string; AFrame: Integer): string;
+    function TryFindProperty(const AExpression: string; AFrame: Integer;
+      out AInstance: TDBGPtr; out APlace: string;
+      out AProperty: TTyKnownProperty): Boolean;
+    function IsField(const APlace: string; AFrame: Integer): Boolean;
     property Calls: TTyProgramCalls read FCalls;
+    property Texts: TTyProgramTexts read FTexts;
+    property Types: TTyProgramTypes read FTypes;
   end;
 
   TTyAsked = class
@@ -197,6 +215,7 @@ const
   GroupSize = 100;
   DeepestClass = 100;
   VmtField = '_vptr$';
+  ThreadBase = 'TThread';
   TextKinds = [skString, skAnsiString, skWideString];
   WritableKinds = [skInteger, skCardinal, skBoolean, skChar, skEnum, skSet,
     skFloat, skPointer];
@@ -278,8 +297,7 @@ begin
   inherited Create;
   FBook := ABook;
   FBefore := FBook.FPrinter.Context;
-  FScope := ABook.FController.CurrentProcess.FindSymbolScope(
-    ABook.FThread.ID, AFrame);
+  FScope := ABook.ScopeOf(AFrame);
   if FScope = nil then
   begin
     FReason := Format(ValueNoScope, [AFrame]);
@@ -328,28 +346,33 @@ begin
 end;
 
 constructor TTyValueBook.Create(AController: TDbgController;
-  AMemReader: TFpDbgMemReaderBase; AMemModel: TFpDbgMemModel;
-  AMemConvertor: TFpDbgMemConvertor);
+  AStacks: TTyStacks; AMemReader: TFpDbgMemReaderBase;
+  AMemModel: TFpDbgMemModel; AMemConvertor: TFpDbgMemConvertor);
 begin
   inherited Create;
   FController := AController;
+  FStacks := AStacks;
   FHung := TStringList.Create;
   FCalls := TTyProgramCalls.Create(AController, AMemReader, AMemModel,
     AMemConvertor);
+  FTexts := TTyProgramTexts.Create(AController, FCalls);
 end;
 
 destructor TTyValueBook.Destroy;
 begin
   FPrinter.Free;
   FTypes.Free;
+  FTexts.Free;
   FCalls.Free;
   FHung.Free;
   inherited Destroy;
 end;
 
-procedure TTyValueBook.Use(AThread: TDbgThread);
+procedure TTyValueBook.Use(AThread, AStopped: TDbgThread);
 begin
   FThread := AThread;
+  FStopped := AStopped;
+  FTexts.Use(AStopped);
   FUnknown := nil;
   if FTypes = nil then
     FTypes := TTyProgramTypes.Create(FController.CurrentProcess);
@@ -361,7 +384,63 @@ end;
 procedure TTyValueBook.Enter(AContext: TFpDbgLocationContext);
 begin
   FPrinter.Context := AContext;
-  FCalls.Use(FThread, AContext);
+  FCalls.Use(FStopped, AContext);
+end;
+
+function TTyValueBook.ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
+var
+  Found: TFpDbgSymbolScope;
+  Owner: TDBGPtr;
+  Routine: TFpSymbol;
+begin
+  if AFrame > 0 then
+    FStacks.Fill(FThread);
+  Result := FController.CurrentProcess.FindSymbolScope(FThread.ID, AFrame);
+  if (Result = nil) or (AFrame >= FThread.CallStackEntryList.Count) then
+    Exit;
+  Owner := FStacks.OwnerOf(FThread.CallStackEntryList[AFrame].AnAddress);
+  if Owner = 0 then
+    Exit;
+  Routine := FController.CurrentProcess.FindProcSymbol(Owner);
+  if Routine = nil then
+    Exit;
+  Found := Routine.CreateSymbolScope(TFpDbgSimpleLocationContext(
+    Result.LocationContext));
+  Routine.ReleaseReference;
+  if Found = nil then
+    Exit;
+  Result.ReleaseReference;
+  Result := Found;
+end;
+
+function TTyValueBook.TakeThreadOf(const AKept: TTyKept): Boolean;
+begin
+  Result := FController.CurrentProcess.GetThread(AKept.Thread, FThread) and
+    Assigned(FThread);
+end;
+
+function TTyValueBook.ThreadClassOf(AThread: TDbgThread;
+  AFrame: Integer): string;
+var
+  Asked: TTyAsked;
+  Instance: TDBGPtr;
+  Info: TDBGPtr;
+begin
+  Result := '';
+  Use(AThread, FStopped);
+  Asked := TTyAsked.Create(Self, 'Self', AFrame, False);
+  try
+    if (Asked.Value = nil) or (Asked.Value.Kind <> skClass) then
+      Exit;
+    Instance := Asked.Value.AsCardinal;
+  finally
+    Asked.Free;
+  end;
+  Info := FTypes.TypeOfInstance(Instance);
+  while (Info <> 0) and not SameText(FTypes.TypeName(Info), ThreadBase) do
+    Info := FTypes.ParentType(Info);
+  if Info <> 0 then
+    Result := FTypes.ClassNameOf(Instance);
 end;
 
 procedure TTyValueBook.Forget;
@@ -380,6 +459,7 @@ function TTyValueBook.Keep(const AKept: TTyKept): Integer;
 begin
   SetLength(FKept, Length(FKept) + 1);
   FKept[High(FKept)] := AKept;
+  FKept[High(FKept)].Thread := FThread.ID;
   Result := Length(FKept);
 end;
 
@@ -469,6 +549,9 @@ begin
   else
     if Address <> 0 then
       AText := FTypes.TextAt(Address, Kind_ = tcrUnicodeText, ALimit + 1);
+    if Kind_ = tcrAnsiText then
+      AText := FTexts.AsUtf8(AText, Length(AText) > ALimit,
+        FTexts.PageOfText(Address));
   end;
   AText := CutText(QuotedText(AText), ALimit);
 end;
@@ -650,9 +733,13 @@ begin
       Exit;
     Text := UTF8Encode(Wide);
   end
-  else if not AValue.GetSubString(1, ALimit + 1, Text) and
-    IsError(AValue.LastError) then
-    Exit;
+  else
+  begin
+    if not AValue.GetSubString(1, ALimit + 1, Text) and
+      IsError(AValue.LastError) then
+      Exit;
+    Text := FTexts.AsUtf8(Text, Length(Text) > ALimit);
+  end;
   ALine.Value := CutText(QuotedText(Text), ALimit);
 end;
 
@@ -661,6 +748,7 @@ function TTyValueBook.Describe(AValue: TFpValue; const AName,
   const APlace: string): TTyDebugVariable;
 var
   Address: TDBGPtr;
+  Characters: TTyTextPlace;
   IsPlaced: Boolean;
   Kept: TTyKept;
 begin
@@ -698,11 +786,22 @@ begin
     skRecord, skObject:
       DescribeRecord(Result, AValue, AFrame, APlace);
     skArray:
-      DescribeArray(Result, AValue, AFrame, APlace);
+      begin
+        DescribeArray(Result, AValue, AFrame, APlace);
+        Characters := FTexts.PlaceOf(AValue);
+        if Characters.Kind = ttkCharacters then
+          Result.Value := CutText(QuotedText(FTexts.AsUtf8(
+            FTypes.ZeroTextAt(Characters.Address, Characters.Room), False)),
+            ALimit);
+      end;
     skPointer:
       begin
         if TryPointedText(AValue, ALimit, Result.Value) then
+        begin
+          Result.CanChange := (AExpression <> '') and
+            IsTargetAddr(AValue.Address);
           Exit;
+        end;
         Result.Value := BriefText(AValue);
         if (AValue.AsCardinal <> 0) and IsCharPointer(AValue.TypeInfo) then
           Result.Value := Result.Value + ' ' + CutText(QuotedText(
@@ -729,7 +828,8 @@ begin
       Result.Value := CutText(PrintedText(AValue), ALimit);
   end;
   Result.CanChange := (AExpression <> '') and
-    (AValue.Kind in WritableKinds) and IsTargetAddr(AValue.Address);
+    IsTargetAddr(AValue.Address) and ((AValue.Kind in WritableKinds) or
+    (FTexts.PlaceOf(AValue).Kind <> ttkNone));
   if IsError(AValue.LastError) and (Result.Number = 0) then
   begin
     Result.Value := ErrorHandler.ErrorAsString(AValue.LastError);
@@ -747,7 +847,7 @@ var
   Scope: TFpDbgSymbolScope;
 begin
   ALines := nil;
-  Scope := FController.CurrentProcess.FindSymbolScope(FThread.ID, AFrame);
+  Scope := ScopeOf(AFrame);
   Result := (Scope <> nil) and (Scope.SymbolAtAddress <> nil);
   if not Result then
   begin
@@ -1220,6 +1320,7 @@ begin
     Found.TypeName := One.TypeName;
     Found.Source := tpsPublished;
     Found.Published := One;
+    Found.IsPublished := True;
     List := Concat(List, [Found]);
   end;
   for Index := High(AMembers) downto 0 do
@@ -1235,7 +1336,11 @@ begin
       if IndexOf(Found.Name) < 0 then
         List := Concat(List, [Found])
       else if List[IndexOf(Found.Name)].Published.Access = tpaField then
+      begin
+        Found.Published := List[IndexOf(Found.Name)].Published;
+        Found.IsPublished := List[IndexOf(Found.Name)].IsPublished;
         List[IndexOf(Found.Name)] := Found;
+      end;
     end;
   Before := Length(FUnknown);
   Info := FTypes.TypeOfInstance(AInstance);
@@ -1251,7 +1356,15 @@ begin
     end
     else
       for Declared in FDeclared[Index].Properties do
-        if (Declared.Reader <> '') and (IndexOf(Declared.Name) < 0) then
+        if IndexOf(Declared.Name) >= 0 then
+        begin
+          if List[IndexOf(Declared.Name)].IsPublished or
+            List[IndexOf(Declared.Name)].IsDeclared then
+            Continue;
+          List[IndexOf(Declared.Name)].IsDeclared := True;
+          List[IndexOf(Declared.Name)].Writer := Declared.Writer;
+        end
+        else if Declared.Reader <> '' then
         begin
           Found := Default(TTyKnownProperty);
           Found.Name := Declared.Name;
@@ -1259,6 +1372,8 @@ begin
           Found.Source := tpsDeclared;
           Found.Owner := Name_;
           Found.Reader := Declared.Reader;
+          Found.Writer := Declared.Writer;
+          Found.IsDeclared := True;
           Found.IsIndexed := Declared.IsIndexed;
           List := Concat(List, [Found]);
         end;
@@ -1281,6 +1396,30 @@ begin
     Result := AProperty.Owner + '(' + APlace + ').' + AProperty.Name;
 end;
 
+function TTyValueBook.MayWrite(
+  const AProperty: TTyKnownProperty): Boolean;
+begin
+  Result := False;
+  if AProperty.IsIndexed then
+    Exit;
+  if not AProperty.IsPublished then
+    Exit(AProperty.IsDeclared and (AProperty.Writer <> ''));
+  if AProperty.Published.WritePlace = 0 then
+    Exit;
+  case AProperty.Published.TypeKind of
+    tkInt64, tkQWord:
+      Result := (AProperty.Published.Writes = tpaField) or
+        (FTypes.Process.Mode = dm64);
+    tkInteger, tkBool, tkEnumeration, tkSet, tkChar,
+      tkWChar, tkAString, tkUString, tkWString:
+      Result := True;
+    tkFloat:
+      Result := (FTypes.FloatKind(AProperty.Published) in [ftSingle,
+        ftDouble]) and ((AProperty.Published.Writes = tpaField) or
+        (FTypes.Process.Mode = dm64));
+  end;
+end;
+
 function TTyValueBook.AsProperty(const AKept: TTyKept;
   const AProperty: TTyKnownProperty;
   const ALine: TTyDebugVariable): TTyDebugVariable;
@@ -1290,7 +1429,8 @@ begin
   if AProperty.IsIndexed then
     Result.Name := Format(ValueIndexed, [AProperty.Name]);
   Result.Kind := dlkProperty;
-  Result.CanChange := False;
+  Result.CanChange := not Result.Waits and not Result.Failed and
+    MayWrite(AProperty);
   Result.Expression := '';
   if not AProperty.IsIndexed then
     Result.Expression := Part(AKept.Named, '.' + AProperty.Name);
@@ -1447,7 +1587,8 @@ begin
             Answer.Number), AFrame);
       end;
     tkAString, tkUString, tkWString:
-      Result.Value := CutText(QuotedText(Answer.Text), ALimit);
+      Result.Value := CutText(QuotedText(FTexts.AsUtf8(Answer.Text,
+        Length(Answer.Text) > ALimit)), ALimit);
     tkFloat:
       Result.Value := FloatText;
   else
@@ -1537,7 +1678,9 @@ var
 begin
   ALines := Default(TTyDebugLines);
   AReason := ValueStale;
-  Result := (AOpening.Number > 0) and (AOpening.Number <= Length(FKept));
+  Result := (AOpening.Number > 0) and
+    (AOpening.Number <= Length(FKept)) and
+    TakeThreadOf(FKept[AOpening.Number - 1]);
   if not Result then
     Exit;
   AReason := '';
@@ -1579,8 +1722,10 @@ var
 begin
   ALines := Default(TTyDebugLines);
   AReason := ValueStale;
-  Result := (AOpening.Number > 0) and (AOpening.Number <= Length(FKept)) and
-    (FKept[AOpening.Number - 1].Kind = tkkProperties);
+  Result := (AOpening.Number > 0) and
+    (AOpening.Number <= Length(FKept)) and
+    (FKept[AOpening.Number - 1].Kind = tkkProperties) and
+    TakeThreadOf(FKept[AOpening.Number - 1]);
   if not Result then
     Exit;
   AReason := '';
@@ -1604,7 +1749,8 @@ begin
     ALines.Lines[Index].Name := Name_;
     ALines.Lines[Index].Expression := Named;
     ALines.Lines[Index].Kind := dlkProperty;
-    ALines.Lines[Index].CanChange := False;
+    ALines.Lines[Index].CanChange := not ALines.Lines[Index].Failed and
+      MayWrite(Kept.Properties[AOpening.Chosen[Index]]);
     if ALines.Lines[Index].Number > 0 then
       FKept[ALines.Lines[Index].Number - 1].Named := Named;
     IsStuck := FCalls.Outcome = tcoHung;
@@ -1771,6 +1917,68 @@ begin
     Result := FPlace;
 end;
 
+function TTyValueBook.TryFindProperty(const AExpression: string;
+  AFrame: Integer; out AInstance: TDBGPtr; out APlace: string;
+  out AProperty: TTyKnownProperty): Boolean;
+var
+  Format_, Name_, Owner, Path, Reason: string;
+  Line: TTyDebugVariable;
+  Lines: TTyDebugVariables;
+  Question: TTyDebugQuestion;
+  Steps: TStringArray;
+begin
+  Result := False;
+  AInstance := 0;
+  APlace := '';
+  AProperty := Default(TTyKnownProperty);
+  SplitFormat(AExpression, Path, Format_);
+  Path := Trim(Path);
+  if (Path = '') or (SkipPath(Path, 1) <> Length(Path) + 1) then
+    Exit;
+  Steps := StepsOf(Path);
+  if Steps = nil then
+    Exit;
+  Name_ := Steps[High(Steps)];
+  if SkipWord(Name_, 1) <> Length(Name_) + 1 then
+    Exit;
+  Owner := 'Self';
+  if Length(Steps) > 1 then
+    Owner := Copy(Path, 1, Length(Path) - Length(Name_) - 1)
+  else
+  begin
+    if not Locals(AFrame, Lines) then
+      Exit;
+    for Line in Lines do
+      if SameText(Line.Name, Name_) then
+        Exit;
+  end;
+  Question := Default(TTyDebugQuestion);
+  Question.Reads := True;
+  if not TryResolve(Owner, AFrame, Question, LineLimit, Line, Reason) or
+    (Line.Number = 0) or (FKept[Line.Number - 1].Kind <> tkkObject) then
+    Exit;
+  AInstance := FKept[Line.Number - 1].Instance;
+  APlace := PlaceOf(AInstance, FTypes.ClassNameOf(AInstance), AFrame);
+  for AProperty in PropertiesOf(AInstance, APlace, AFrame) do
+    if SameText(AProperty.Name, Name_) then
+      Exit(True);
+  AInstance := 0;
+end;
+
+function TTyValueBook.IsField(const APlace: string;
+  AFrame: Integer): Boolean;
+var
+  Asked: TTyAsked;
+begin
+  Asked := TTyAsked.Create(Self, APlace, AFrame, False);
+  try
+    Result := (Asked.Value <> nil) and ((Asked.Value.DbgSymbol = nil) or
+      not (Asked.Value.DbgSymbol.Kind in RoutineKinds));
+  finally
+    Asked.Free;
+  end;
+end;
+
 function TTyValueBook.TryResolve(const APath: string; AFrame: Integer;
   const AQuestion: TTyDebugQuestion; ALimit: Integer;
   out ALine: TTyDebugVariable; out AReason: string): Boolean;
@@ -1778,10 +1986,12 @@ var
   At, Index, Named_: Integer;
   Built, First, Place, Step, Suffix, Word_: string;
   Instance, Next: TDBGPtr;
+  IsWritten: Boolean;
   Known: TTyKnownProperties;
   Steps: TStringArray;
   Whole: string;
 begin
+  IsWritten := False;
   Result := TryDirect(Reach(APath, AFrame, AQuestion), APath, AFrame,
     AQuestion.Calls, ALimit, ALine, Instance, First);
   AReason := First;
@@ -1858,6 +2068,8 @@ begin
       AReason := ALine.Value;
       Exit(False);
     end;
+    IsWritten := (At = High(Steps)) and (Suffix = '') and
+      MayWrite(Known[Named_]);
     Next := 0;
     if ALine.Number > 0 then
       Next := FKept[ALine.Number - 1].Instance;
@@ -1879,7 +2091,7 @@ begin
   AReason := '';
   ALine.Name := APath;
   ALine.Expression := APath;
-  ALine.CanChange := ALine.CanChange and (FPlace <> '');
+  ALine.CanChange := IsWritten or ALine.CanChange and (FPlace <> '');
   if (ALine.Number > 0) then
     FKept[ALine.Number - 1].Named := APath;
 end;

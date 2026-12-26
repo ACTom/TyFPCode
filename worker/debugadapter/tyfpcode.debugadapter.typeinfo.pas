@@ -5,7 +5,8 @@ unit tyfpcode.debugadapter.typeinfo;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, DbgIntfBaseTypes, FpDbgClasses, fpdbgutil;
+  Classes, SysUtils, TypInfo, DbgIntfBaseTypes, FpDbgClasses, fpdbgutil,
+  tyfpcode.debug.typedtext;
 
 type
   TTyPropertyAccess = (tpaField, tpaStatic, tpaVirtual, tpaConstant);
@@ -19,6 +20,8 @@ type
     Place: TDBGPtr;
     HasIndex: Boolean;
     Index: Integer;
+    Writes: TTyPropertyAccess;
+    WritePlace: TDBGPtr;
   end;
 
   TTyPublishedProperties = array of TTyPublishedProperty;
@@ -32,6 +35,8 @@ type
     function OrdinalOf(AData: TDBGPtr; ANumber: QWord): Int64;
     function ElementName(AType: TDBGPtr; AOrdinal: Int64): string;
     function SetText(AData: TDBGPtr; ANumber: QWord): string;
+    function TryElement(AType: TDBGPtr; const AName: string;
+      out AOrdinal: Integer): Boolean;
   public
     constructor Create(AProcess: TDbgProcess);
     function TryNumber(AAddress: TDBGPtr; ASize: Integer;
@@ -45,6 +50,10 @@ type
     function SizeOfType(const AProperty: TTyPublishedProperty): Integer;
     function OrdinalText(const AProperty: TTyPublishedProperty;
       ANumber: QWord): string;
+    function TryOrdinal(const AProperty: TTyPublishedProperty;
+      const AText: string; out ANumber: QWord): Boolean;
+    function WriteEntryOf(AInstance: TDBGPtr;
+      const AProperty: TTyPublishedProperty): TDBGPtr;
     function InstanceOfInterface(AInterface: TDBGPtr): TDBGPtr;
     function TypeName(AType: TDBGPtr): string;
     function ParentType(AType: TDBGPtr): TDBGPtr;
@@ -283,6 +292,8 @@ begin
     Found.TypeAddress := Pointer_(Pointer_(At));
     Found.Place := Pointer_(At + Size);
     Found.Access := TTyPropertyAccess(Procs and 3);
+    Found.WritePlace := Pointer_(At + 2 * Size);
+    Found.Writes := TTyPropertyAccess(Procs shr 2 and 3);
     Found.HasIndex := Procs and 64 <> 0;
     TryNumber(At + 4 * Size, 4, Numbers);
     Found.Index := Integer(Numbers);
@@ -321,6 +332,14 @@ begin
   Result := AProperty.Place;
   if AProperty.Access = tpaVirtual then
     Result := Pointer_(Pointer_(AInstance) + AProperty.Place);
+end;
+
+function TTyProgramTypes.WriteEntryOf(AInstance: TDBGPtr;
+  const AProperty: TTyPublishedProperty): TDBGPtr;
+begin
+  Result := AProperty.WritePlace;
+  if AProperty.Writes = tpaVirtual then
+    Result := Pointer_(Pointer_(AInstance) + AProperty.WritePlace);
 end;
 
 function TypeDataOf(AType: TDBGPtr; const AName: string): TDBGPtr;
@@ -478,6 +497,110 @@ begin
       Result := 'nil'
     else
       Result := '$' + IntToHex(ANumber, FProcess.PointerSize * 2);
+  end;
+end;
+
+function TTyProgramTypes.TryElement(AType: TDBGPtr; const AName: string;
+  out AOrdinal: Integer): Boolean;
+var
+  Data, Highest, Kind, Lowest: QWord;
+begin
+  AOrdinal := 0;
+  Result := False;
+  if not TryNumber(AType, 1, Kind) then
+    Exit;
+  if TTypeKind(Kind) = tkBool then
+  begin
+    AOrdinal := Ord(SameText(AName, 'True'));
+    Exit((AOrdinal = 1) or SameText(AName, 'False'));
+  end;
+  if TTypeKind(Kind) <> tkEnumeration then
+    Exit;
+  Data := TypeDataOf(AType, Name_(AType + 1));
+  if not TryNumber(Data + 1, 4, Lowest) or
+    not TryNumber(Data + 5, 4, Highest) then
+    Exit;
+  AOrdinal := LongInt(LongWord(Lowest));
+  while (AOrdinal <= LongInt(LongWord(Highest))) and
+    (AOrdinal <= LongInt(LongWord(Lowest)) + LargestName) do
+  begin
+    if SameText(ElementName(AType, AOrdinal), AName) then
+      Exit(True);
+    Inc(AOrdinal);
+  end;
+end;
+
+function TTyProgramTypes.TryOrdinal(const AProperty: TTyPublishedProperty;
+  const AText: string; out ANumber: QWord): Boolean;
+var
+  Bits, Element: Integer;
+  Kind: QWord;
+  Signed: Int64;
+  Text, Word_: string;
+  Wide: UnicodeString;
+  Width: TTyOrdinalWidth;
+begin
+  ANumber := 0;
+  Text := Trim(AText);
+  case AProperty.TypeKind of
+    tkInteger, tkInt64:
+      begin
+        Result := TryStrToInt64(Text, Signed);
+        ANumber := QWord(Signed);
+        if not Result or (AProperty.TypeKind = tkInt64) then
+          Exit;
+        Kind := 0;
+        if not TryNumber(TypeDataOf(AProperty.TypeAddress,
+          AProperty.TypeName), 1, Kind) or
+          (Kind > Ord(High(TOrdType))) then
+          Exit(False);
+        Width := OrdinalWidths[TOrdType(Kind)];
+        Bits := Width.Size * 8;
+        if Width.IsSigned then
+          Result := (Bits = 64) or (Signed >= -(Int64(1) shl (Bits - 1)))
+            and (Signed < Int64(1) shl (Bits - 1))
+        else
+          Result := (Signed >= 0) and ((Bits = 64) or
+            (Signed < Int64(1) shl Bits));
+      end;
+    tkQWord:
+      Result := TryStrToQWord(Text, ANumber);
+    tkBool, tkEnumeration:
+      begin
+        Result := TryElement(AProperty.TypeAddress, Text, Element);
+        ANumber := QWord(Int64(Element));
+      end;
+    tkChar, tkWChar:
+      begin
+        if (Length(Text) > 1) and (Text[1] = '#') then
+          Text := '''''' + Text;
+        Wide := UTF8Decode(TypedText(Text));
+        Result := (Length(Wide) = 1) and ((AProperty.TypeKind = tkWChar) or
+          (Ord(Wide[1]) < 128));
+        if Result then
+          ANumber := Ord(Wide[1]);
+      end;
+    tkSet:
+      begin
+        Result := (Length(Text) > 1) and (Text[1] = '[') and
+          (Text[Length(Text)] = ']');
+        if not Result then
+          Exit;
+        for Word_ in Copy(Text, 2, Length(Text) - 2).Split([','],
+          TStringSplitOptions.ExcludeEmpty) do
+        begin
+          if Trim(Word_) = '' then
+            Continue;
+          if not TryElement(Pointer_(Pointer_(TypeDataOf(
+            AProperty.TypeAddress, AProperty.TypeName) + 1 +
+            TDBGPtr(FProcess.PointerSize))), Trim(Word_), Element) or
+            (Element < 0) or (Element >= MostSetElements) then
+            Exit(False);
+          ANumber := ANumber or (QWord(1) shl Element);
+        end;
+      end;
+  else
+    Result := False;
   end;
 end;
 

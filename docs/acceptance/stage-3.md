@@ -623,3 +623,103 @@ bring a gate of their own — cost if wrong: a fault that only the whole run sho
 
 The customer passed the second window check of 0.9.432.0 on 2026-12-25, and with it the icon sizes and the daily gaps.
 The seven stacked branches merge in order.
+
+## Steering a stopped program
+
+On 2026-12-25 the customer asked for the four things the debugger of 0.9.432.0 lacked, all together: threads, restarting,
+moving the next statement and changing strings. They approved
+[`2026-12-25-tyfpcode-debugger-control-design.md`](../specs/2026-12-25-tyfpcode-debugger-control-design.md) that day, with
+the threads inside the Call Stack and with properties changed through their write functions. Plan
+[`2026-12-25-tyfpcode-debugger-control.md`](../plans/2026-12-25-tyfpcode-debugger-control.md), branch
+`feature/0.9-debugger-control`, 0.9.433.0.
+
+| Promise of the design | Where it is tested |
+| --- | --- |
+| Threads in the Call Stack, frames of each, steps in the one looked at | `TDebugThreadTests`, `TCallStackTests`, `TMainFormThreadTests` |
+| The arrow, the menus of the gutter and the editor, `Ctrl+Shift+F10`, refusals with their reason | `TDebugMoveTests`, `TTryBlockTests`, `TMainFormNextStatementTests` |
+| Restart Debugging, after a build, for a test as that test | `TMainFormRestartTests`, `ADebuggedTestIsRestartedAsThatTest` |
+| Strings of every kind and properties, long texts whole | `TDebugTextTests`, `TTypedTextTests`, `TMainFormChangeTests` |
+
+The adapter suites run with a 64-bit and with a 32-bit program, and the older format of debug information has its own.
+
+### Measured
+
+In a Debug build, in the window, with the program of the tests; for the threads a program with twenty of its own. Worst
+of two runs:
+
+| Operation | Limit | Measured |
+| --- | --- | --- |
+| The threads of a program with twenty, with their places | 100 ms | 62 ms |
+| The frames of one thread | 50 ms | 45 ms |
+| From dropping the arrow to the new line | 100 ms | 46 ms |
+| Changing a string | 100 ms | 64 ms |
+| Restarting without a build, until the program runs | 1 s | 0.49 s |
+| A step while twenty threads run | 79 ms | 53 ms |
+
+A change took 190 ms at first, because its answer waited for the slow timer of the window. A step costs the adapter 5 ms in
+an LCL program, 3 ms more than before, since it looks up where an exception would land.
+
+### Found while doing it
+
+- The answers of 0.9.432.0 garbled values outside ASCII (F226).
+- F2 did nothing after a click on a name (F228); TyControls is asked for it in R60.
+- Step Over passed `finally` blocks, went back to `begin` at the end of routines with strings, and let the program run on
+  after an exception (F229). The plan had only the second of them; the others were seen while it was looked into.
+- The code editor had only the bare menu of ATSynEdit. It has one of its own now, since the design puts the next statement
+  there.
+
+### The review
+
+Two readers who had not seen the code before, one for the adapter and one for the window, named 2 critical, 7 important
+and 15 minor points. All are changed:
+
+| Found | Now |
+| --- | --- |
+| Changing a `const` string parameter released the text of the caller | A parameter gets a text of its own and the old one is left alone (`AParameterLeavesTheTextOfItsCaller`); a `WideString` parameter is refused |
+| Moving from `begin`, or to it, broke the stack of the routine | From there its beginning is finished first; `begin` is refused and not offered (`ARoutineThatHasJustBegunIsWhole`, `TheBeginningIsRefused`) |
+| A 64-bit program could be led into an `except` block and ended | Refused, both ways (`AHandlerIsRefused`, `OnlyHandlersCountForABroadProgram`) |
+| Public properties of type `Double` and `ShortString`, and `Int64` in 32-bit programs, wrote garbage | The first is passed as the function expects it, the others are refused (`DeclaredPropertiesOfEveryKindAreChanged`, `BroadNumbersReachTheirFunctionOrAreRefused`) |
+| A Stop in the middle of a step could be lost | It is remembered for the next run. 72 stops at every quarter of a millisecond of a step all ended the program |
+| In a file changed since the build the arrow went to another statement than the one shown | Refused with the reason (`AChangedSourceIsRefused`) |
+| Restarting while a build runs ended the program and started none | It waits for the build (`ItWaitsForABuildThatRuns`) |
+| The menu of the editor was missing | See above (`TheEditorMenuMovesToTheClickedLine`) |
+| A request for an old stop was carried out at the next one | Refused (`AnOldRequestMovesNothing`) |
+| After an exception another thread could not be stepped or moved | It can (`AnotherThreadMovesAndStepsAtAnException`) |
+| Stepping out of a `finally` block stayed in the routine | It leaves the routine (`SteppingOutAfterAnExitLeavesItToo`) |
+| A refused move could empty the call stack and leave values unread | Both are asked for again. No test: it needs requests that are still waiting |
+| A double click on an open thread closed it; one while the program runs went to a wrong place | Changed (`ADoubleClickLeavesAThreadOpen`, `WhatRunsGoesNowhere`) |
+| Values of two threads were marked as changed; the text window could write into another frame | Changed (`AnotherThreadMarksNothingAsChanged`, `ATextOfAnotherFrameIsOnlyShown`) |
+| A start by hand did not end the wish to restart; a line of another file was refused without a word; below the text the gutter meant the last line; a drag without its button went on | Changed (`AStartByHandForgetsIt`, `ALineOfAnotherFileIsRefusedAloud`, `TheGutterBelowTheTextIsNoLine`, `AMoveWithoutTheButtonLetsItGo`) |
+| The class of a thread could get lost; `#10` was refused for a `Char` | Changed (`ACharacterIsTypedByItsNumber`; the first has no test) |
+
+One more was found while these were changed: a line inside a statement of several lines could be chosen, and the program
+went on in the middle of it. It is refused now (`ALineInsideAStatementBeginsNone`, `ALineInsideAStatementIsRefused`).
+
+Left as they are: F222 to F225 and F227.
+
+### Mutations
+
+36 places of this branch were changed, five to nine at a time and each with a test of its own, and the named test of each
+failed. Two tests had proved too little and were made stricter: `ItBeginsAnewAtTheSameBreakpoints` lets the program run to
+its end now, where a wish that was not taken back starts it again, and `ALongTextKeepsItsLines` looks at the lines shown.
+
+### Gate
+
+Started at `18859b1` on 2026-12-26 at 14:41. Its result is recorded after the merge.
+
+Ruling: the branch merges before its gate has ended and before a window check is reported — the customer asked for it on
+2026-12-26 — cost if wrong: a fault that the gate or the window shows is corrected on a branch after the merge, and
+`main` carries it until then.
+
+### Window check
+
+In TyFPCode built from `feature/0.9-debugger-control`, 0.9.433.0:
+1. Debug a program with threads. In the Call Stack each thread has a line; open one, double-click a frame: Locals show its
+   variables and the line above names the thread.
+2. Drag the yellow arrow to another line of the routine and step on. Drag it to another routine: the pointer refuses.
+   `Esc` while dragging leaves it. Try `Ctrl+Shift+F10` and the menu of the right mouse button in the text.
+3. Change something in the source while it is stopped and press `Ctrl+Shift+F5`: it builds and stops at the same breakpoint.
+4. In Locals open `Self`, Properties, choose `Caption`, press F2 and type a new text: the window shows it. Do the same in
+   Watch and in Evaluate (`Ctrl+F7`).
+5. Press F2 on a text longer than its line: it opens whole. Change it there.
+6. Press F8 through a `try..finally`: it stops in the `finally` part. Press F8 at an exception: it goes to its `except`.

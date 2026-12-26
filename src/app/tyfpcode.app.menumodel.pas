@@ -30,6 +30,7 @@ const
   MenuListPlatforms = 'platforms';
 
 function WorkbenchMenu: TTyMenuEntries;
+function EditorMenu: TTyMenuEntries;
 
 resourcestring
   MenuFile = '&File';
@@ -58,6 +59,31 @@ resourcestring
   MenuFolding = 'Folding';
 
 implementation
+
+function EditorMenu: TTyMenuEntries;
+const
+  Separator = '';
+  Ids: array[0..15] of string = (
+    'workbench.definition', 'workbench.references', 'workbench.rename',
+    Separator, 'editor.cut', 'editor.copy', 'editor.paste',
+    'editor.selectall', Separator, 'editor.togglecomment', Separator,
+    'workbench.debug.togglebreakpoint', 'workbench.debug.runtocursor',
+    'workbench.debug.setnext', 'workbench.debug.addwatch',
+    'workbench.debug.evaluate');
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, Length(Ids));
+  for Index := 0 to High(Ids) do
+  begin
+    Result[Index].Id := Ids[Index];
+    Result[Index].Title := '';
+    Result[Index].Part := mpCommand;
+    if Ids[Index] = Separator then
+      Result[Index].Part := mpSeparator;
+  end;
+end;
 
 function WorkbenchMenu: TTyMenuEntries;
 var
@@ -251,10 +277,12 @@ begin
 
   Open('run', MenuRun);
   Commands(['workbench.run', 'workbench.debug.start',
-    'workbench.debug.pause', 'workbench.stop']);
+    'workbench.debug.pause', 'workbench.stop',
+    'workbench.debug.restart']);
   Line;
   Commands(['workbench.debug.stepover', 'workbench.debug.stepinto',
-    'workbench.debug.stepout', 'workbench.debug.runtocursor']);
+    'workbench.debug.stepout', 'workbench.debug.runtocursor',
+    'workbench.debug.setnext']);
   Line;
   Commands(['workbench.debug.togglebreakpoint',
     'workbench.debug.breakpointproperties', 'workbench.debug.addwatch',

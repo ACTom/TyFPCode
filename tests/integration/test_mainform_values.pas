@@ -9,9 +9,8 @@ uses
   tyfpcode.ui.valuesframe, test_window_support;
 
 type
-  TMainFormValuesTests = class(TTyCommandWindowTestCase)
-  private
-    FAskedType: string;
+  TMainFormDebugCase = class(TTyCommandWindowTestCase)
+  protected
     FView: TTyValuesFrame;
     FWantedNode: string;
     FWantedText: string;
@@ -32,10 +31,16 @@ type
     function TextWindowIsOpen: Boolean;
     procedure Expand(AView: TTyValuesFrame; const APath: string);
     procedure ExpandNow(const APath: string);
+    procedure OpenProgram(const AName, AUnit: string);
+    procedure OpenSource(const AName, AUnit: string;
+      const ASource: RawByteString);
     procedure OpenObjects;
     procedure OpenMenuAt(AView: TTyValuesFrame; const APath: string);
     procedure StopAt(const ASnippet: string);
     procedure WaitFor(AView: TTyValuesFrame; const APath, AText: string);
+  end;
+
+  TMainFormValuesTests = class(TMainFormDebugCase)
   protected
     procedure TearDown; override;
   published
@@ -84,7 +89,7 @@ begin
   inherited TearDown;
 end;
 
-function TMainFormValuesTests.LineOf(const ASnippet: string): Integer;
+function TMainFormDebugCase.LineOf(const ASnippet: string): Integer;
 var
   Lines_: TStringList;
 begin
@@ -100,37 +105,47 @@ begin
   Fail('no line has ' + ASnippet);
 end;
 
-procedure TMainFormValuesTests.OpenObjects;
+procedure TMainFormDebugCase.OpenProgram(const AName, AUnit: string);
+begin
+  OpenSource(AName, AUnit, ReadTestFile(DebugFixturePath(AName)));
+end;
+
+procedure TMainFormDebugCase.OpenSource(const AName, AUnit: string;
+  const ASource: RawByteString);
 var
   Text: string;
 begin
   Text := ReadTestFile(LpiFixturePath('lazarus_generated.lpi'));
-  Text := StringReplace(Text, 'generated.lpr', 'objects.lpr',
-    [rfReplaceAll]);
+  Text := StringReplace(Text, 'generated.lpr', AName, [rfReplaceAll]);
   MakeFile('demo.lpi', StringReplace(Text, '  </CompilerOptions>',
     '    <Linking>'#10'      <Debugging>'#10 +
     '        <DebugInfoType Value="dsDwarf3"/>'#10 +
     '      </Debugging>'#10'    </Linking>'#10'  </CompilerOptions>', []));
-  MakeFile('shapes.pas', ReadTestFile(DebugFixturePath('shapes.pas')));
+  MakeFile(AUnit, ReadTestFile(DebugFixturePath(AUnit)));
   AssertTrue('the project opens', Form.OpenDocument(Root + 'demo.lpi'));
-  Open('objects.lpr', ReadTestFile(DebugFixturePath('objects.lpr')));
+  Open(AName, ASource);
   FView := Form.DebugFrame.Locals;
 end;
 
-function TMainFormValuesTests.HasStopped: Boolean;
+procedure TMainFormDebugCase.OpenObjects;
+begin
+  OpenProgram('objects.lpr', 'shapes.pas');
+end;
+
+function TMainFormDebugCase.HasStopped: Boolean;
 begin
   Result := (Form.Controller.DebugState = dcsStopped) and
     (Length(Form.Controller.DebugFrames) > 0) and
     not Form.Controller.DebugValues.IsWaiting;
 end;
 
-function TMainFormValuesTests.HasMoved: Boolean;
+function TMainFormDebugCase.HasMoved: Boolean;
 begin
   Result := HasStopped and (Form.Controller.DebugStop.Line <>
     LineOf('AShape.Count := Turn;'));
 end;
 
-procedure TMainFormValuesTests.StopAt(const ASnippet: string);
+procedure TMainFormDebugCase.StopAt(const ASnippet: string);
 begin
   ShowWindow(1200, 900);
   Put(LineOf(ASnippet));
@@ -139,7 +154,7 @@ begin
   Form.Poll;
 end;
 
-function TMainFormValuesTests.NodeAt(AView: TTyValuesFrame;
+function TMainFormDebugCase.NodeAt(AView: TTyValuesFrame;
   const APath: string): Integer;
 var
   Candidate: Integer;
@@ -163,7 +178,7 @@ begin
   end;
 end;
 
-function TMainFormValuesTests.RowText(AView: TTyValuesFrame;
+function TMainFormDebugCase.RowText(AView: TTyValuesFrame;
   const APath: string; AColumn: Integer): string;
 var
   Found: Integer;
@@ -174,13 +189,13 @@ begin
   Result := AView.CellText(Found, AColumn);
 end;
 
-function TMainFormValuesTests.TextOf(const APath: string;
+function TMainFormDebugCase.TextOf(const APath: string;
   AColumn: Integer): string;
 begin
   Result := RowText(FView, APath, AColumn);
 end;
 
-function TMainFormValuesTests.Lines(AView: TTyValuesFrame;
+function TMainFormDebugCase.Lines(AView: TTyValuesFrame;
   const APath: string): string;
 var
   Child: Integer;
@@ -190,13 +205,13 @@ begin
     Result := Trim(Result + ' ' + AView.CellText(Child, NameColumn));
 end;
 
-function TMainFormValuesTests.IsRead: Boolean;
+function TMainFormDebugCase.IsRead: Boolean;
 begin
   Result := (NodeAt(FView, FWantedNode) >= 0) and
     (RowText(FView, FWantedNode, ValueColumn) = FWantedText);
 end;
 
-procedure TMainFormValuesTests.WaitFor(AView: TTyValuesFrame; const APath,
+procedure TMainFormDebugCase.WaitFor(AView: TTyValuesFrame; const APath,
   AText: string);
 begin
   FView := AView;
@@ -210,7 +225,7 @@ begin
   end;
 end;
 
-procedure TMainFormValuesTests.ExpandNow(const APath: string);
+procedure TMainFormDebugCase.ExpandNow(const APath: string);
 var
   Tree: TTyTreeView;
 begin
@@ -221,14 +236,14 @@ begin
   Tree.Expanded[Tree.FocusedNode] := True;
 end;
 
-function TMainFormValuesTests.TextIsShown: Boolean;
+function TMainFormDebugCase.TextIsShown: Boolean;
 begin
   Result := (NodeAt(FView, FWantedNode) >= 0) and
     FView.Model.Node(NodeAt(FView, FWantedNode)).IsKnown and
     not Form.Controller.DebugValues.IsWaiting;
 end;
 
-procedure TMainFormValuesTests.Expand(AView: TTyValuesFrame;
+procedure TMainFormDebugCase.Expand(AView: TTyValuesFrame;
   const APath: string);
 begin
   FView := AView;
@@ -237,7 +252,7 @@ begin
   PollFor('opening ' + APath, @TextIsShown);
 end;
 
-procedure TMainFormValuesTests.OpenMenuAt(AView: TTyValuesFrame;
+procedure TMainFormDebugCase.OpenMenuAt(AView: TTyValuesFrame;
   const APath: string);
 var
   Node: PTyTreeNode;
@@ -444,7 +459,7 @@ begin
   AssertEquals('then nothing is cut', '', Hint);
 end;
 
-function TMainFormValuesTests.Bar: Integer;
+function TMainFormDebugCase.Bar: Integer;
 begin
   Result := (Form.FindComponent('LeftBar') as TTyToolWindowBar).ExpandedSize;
 end;
@@ -533,7 +548,7 @@ begin
   AssertFalse(Form.DebugDesk.EvaluateDialog.Visible);
 end;
 
-function TMainFormValuesTests.TipIsRead: Boolean;
+function TMainFormDebugCase.TipIsRead: Boolean;
 begin
   Result := Form.Hints.Tip.Visible and
     (NodeAt(Form.Hints.Tip.Values, FWantedWatch) >= 0) and
@@ -566,7 +581,7 @@ begin
   AssertFalse('Escape closes it', Form.Hints.Tip.Visible);
 end;
 
-function TMainFormValuesTests.TextWindowIsOpen: Boolean;
+function TMainFormDebugCase.TextWindowIsOpen: Boolean;
 begin
   Result := Assigned(Form.DebugDesk.TextDialog) and
     Form.DebugDesk.TextDialog.Visible;
@@ -601,7 +616,7 @@ begin
   AssertEquals('the stack is empty', 0, Form.DebugFrame.StackCount);
 end;
 
-function TMainFormValuesTests.HasEnded: Boolean;
+function TMainFormDebugCase.HasEnded: Boolean;
 begin
   Result := not Form.Controller.Debugging;
 end;

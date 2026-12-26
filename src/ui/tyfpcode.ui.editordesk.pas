@@ -25,6 +25,8 @@ type
     FFolds: TTyEditorFolds;
     FMarks: TTyEditorMarks;
     FOnGo: TTyPlaceEvent;
+    FTargetLine: Integer;
+    procedure SetTargetLine(ALine: Integer);
     function CaretLine: Integer;
     procedure Go(const APlace: TTyPlacedMark);
     procedure HandleOpenBookmark(const APath: string; ALine: Integer);
@@ -37,11 +39,13 @@ type
     destructor Destroy; override;
     procedure Bind(AController: TAppController);
     procedure Refresh;
+    function ArrowLine: Integer;
     procedure RunCommand(const AId: string);
     procedure AskCommand(const AId: string; var AState: TTyCommandState);
     property BookmarksFrame: TTyBookmarksFrame read FBookmarksFrame;
     property Folds: TTyEditorFolds read FFolds;
     property OnGo: TTyPlaceEvent read FOnGo write FOnGo;
+    property TargetLine: Integer read FTargetLine write SetTargetLine;
   end;
 
 const
@@ -107,9 +111,26 @@ begin
   FSeenModified := FSeenDocument.Modified;
 end;
 
+function TTyEditorDesk.ArrowLine: Integer;
+begin
+  Result := 0;
+  if Assigned(FController) and Assigned(FController.Document) and
+    (FController.DebugState = dcsStopped) and
+    SameFileName(FController.DebugStop.FileName,
+    FController.Document.Path) then
+    Result := FController.DebugStop.Line;
+end;
+
+procedure TTyEditorDesk.SetTargetLine(ALine: Integer);
+begin
+  if FTargetLine = ALine then
+    Exit;
+  FTargetLine := ALine;
+  Refresh;
+end;
+
 procedure TTyEditorDesk.Refresh;
 var
-  Current: Integer;
   Path: string;
 begin
   if not Assigned(FController) then
@@ -119,12 +140,9 @@ begin
     Exit;
   NoteSaved;
   Path := FController.Document.Path;
-  Current := 0;
-  if (FController.DebugState = dcsStopped) and
-    SameFileName(FController.DebugStop.FileName, Path) then
-    Current := FController.DebugStop.Line;
   FMarks.Show(Path, FController.Breakpoints.MarksOf(Path),
-    FController.Bookmarks.MarksOf(Path), Current);
+    FController.Bookmarks.MarksOf(Path), ArrowLine,
+    FTargetLine);
   FFolds.Follow(Path, FController.Document.Text, LineLexerForFile(Path));
 end;
 

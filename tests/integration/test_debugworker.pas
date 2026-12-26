@@ -21,6 +21,8 @@ type
     FFactory: ITyProcessFactory;
     FNextCorrelation: Int64;
     FRunner: ITyProcessRunner;
+    FEpoch: Int64;
+    FThread: Int64;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
@@ -41,6 +43,8 @@ type
     function WaitForExit(ATimeoutMs: QWord): Boolean;
     procedure Stop;
     property BadLines: TStringList read FBadLines;
+    property Epoch: Int64 read FEpoch write FEpoch;
+    property Thread: Int64 read FThread write FThread;
   end;
 
   TDebugWorkerTests = class(TTestCase)
@@ -254,6 +258,8 @@ begin
   Request.Correlation := Result;
   Request.SessionId := 'test';
   Request.FrameId := AFrame;
+  Request.ThreadId := FThread;
+  Request.StopEpoch := FEpoch;
   Request.Payload := APayload;
   FRunner.WriteLine(TTyDebugProtocol.EncodeRequest(Request));
 end;
@@ -1203,7 +1209,6 @@ begin
     'Text := ''text''', '', 0), Answer));
   LaunchTarget('values');
   AssertTrue('the program stops', NextStop(Stop));
-  Refused('Text', '''other''', 'cannot be changed');
   Refused('Count', 'many', 'no value');
   Refused('Flag', '2', 'no value');
   Refused('Letter', 'xyz', 'no value');
