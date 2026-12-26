@@ -189,7 +189,8 @@ threads, restarting, moving the next statement and changing strings. They are on
 (0.9.433.0), from `main` at `1890d60`. Design
 [`2026-12-25-tyfpcode-debugger-control-design.md`](../specs/2026-12-25-tyfpcode-debugger-control-design.md), approved that
 day, plan [`2026-12-25-tyfpcode-debugger-control.md`](../plans/2026-12-25-tyfpcode-debugger-control.md), record "Steering a
-stopped program" in [`stage-3.md`](../acceptance/stage-3.md).
+stopped program" in [`stage-3.md`](../acceptance/stage-3.md). On 2026-12-26 the customer asked for the merge while its gate
+was still running; the result of the gate and the window check are recorded after the merge.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

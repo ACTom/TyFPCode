@@ -705,7 +705,11 @@ its end now, where a wish that was not taken back starts it again, and `ALongTex
 
 ### Gate
 
-To be run at the tip of the branch.
+Started at `18859b1` on 2026-12-26 at 14:41. Its result is recorded after the merge.
+
+Ruling: the branch merges before its gate has ended and before a window check is reported — the customer asked for it on
+2026-12-26 — cost if wrong: a fault that the gate or the window shows is corrected on a branch after the merge, and
+`main` carries it until then.
 
 ### Window check
 
